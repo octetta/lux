@@ -15,7 +15,7 @@ SRR_EMU_SRCS = $(SRR_NET_SRCS) vendor/srr/src/srr_serial.c
 EMU_OBJS     = $(BUILD)/sid_dsp.o $(BUILD)/sid_audio.o $(BUILD)/miniaudio.o
 
 .DEFAULT_GOAL := help
-.PHONY: help all version test test-e2e test-elixir gui demo tui console sid-emu sid-emu-pal sid-emu-stdout sid-p1 sync-srr clean-stale clean
+.PHONY: help all version test test-e2e test-elixir gui hello-gui raylib-sink demo tui console sid-emu sid-emu-pal sid-emu-stdout sid-p1 sync-srr clean-stale clean
 
 help:
 	@echo "lux v$(VERSION) targets:"
@@ -28,6 +28,8 @@ help:
 	@echo "  make sid-emu-stdout  Run sid_emu headless and print register dumps"
 	@echo "  make sid-p1          Bridge UDP :8888 to Parallax P1 UART (UART=$(UART), BAUD=$(BAUD))"
 	@echo "  make gui             Start Elixir OTP relay + Web GUI (http://localhost:4000)"
+	@echo "  make hello-gui       Start Elixir OTP relay + minimal hello_meter demo (:4000)"
+	@echo "  make raylib-sink     Build optional native raylib sink (requires libraylib)"
 	@echo "  make tui             Run 80x24 ANSI TUI (simultaneously with Web GUI)"
 	@echo "  make console         Run sid_console standalone on srr_udp :9100"
 	@echo "  make version         Print version"
@@ -88,7 +90,7 @@ test: $(BUILD)/test_lux_core $(BUILD)/hello_meter $(BUILD)/sid_console $(BUILD)/
 	./$(BUILD)/sid_tui --check
 	./$(BUILD)/sid_emu --check
 
-test-e2e: $(BUILD)/sid_console $(BUILD)/sid_emu
+test-e2e: $(BUILD)/hello_meter $(BUILD)/sid_console $(BUILD)/sid_emu
 	python3 tests/test_e2e.py
 
 test-elixir:
@@ -111,6 +113,12 @@ console: $(BUILD)/sid_console
 
 gui: $(BUILD)/sid_console
 	elixir sinks/web/lux_relay.exs
+
+hello-gui: $(BUILD)/hello_meter
+	LUX_ENGINE=$(CURDIR)/$(BUILD)/hello_meter elixir sinks/web/lux_relay.exs
+
+raylib-sink: $(SRR_NET_SRCS) | $(BUILD)
+	$(CC) $(CFLAGS) $(DEPFLAGS) $(INC) sinks/raylib/lux_raylib.c $(SRR_NET_SRCS) $(shell pkg-config --cflags --libs raylib 2>/dev/null || echo "-lraylib") -lm -o $(BUILD)/lux_raylib
 
 demo: gui
 

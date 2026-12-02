@@ -210,7 +210,7 @@ defmodule Lux.Router do
   end
 end
 
-bin_path = Path.expand("../../build/sid_console", __DIR__)
+bin_path = System.get_env("LUX_ENGINE") || Path.expand("../../build/sid_console", __DIR__)
 
 children = [
   {Lux.BusBridge, [engine_port: 9100, bin_path: bin_path]},

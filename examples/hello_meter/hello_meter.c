@@ -9,8 +9,11 @@
 #include "lux/lux.h"
 #include "lux/lux_srr.h"
 #include "srr/srr_udp.h"
+#include <poll.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
 
 enum { KIND_PANEL = 0, KIND_SLIDER = 1, KIND_METER = 2 };
 enum { ID_BG = 1, ID_S1 = 10, ID_S2 = 11, ID_S3 = 12, ID_S4 = 13, ID_METER = 20 };
@@ -105,6 +108,7 @@ int main(int argc, char **argv) {
     }
 
     uint16_t port = (argc > 1) ? (uint16_t)atoi(argv[1]) : 9100u;
+    int watch_stdin = (argc > 2 && strcmp(argv[2], "--parent-stdin") == 0);
     srr_udp_config_t cfg;
     srr_udp_default_config(&cfg);
     srr_udp_endpoint_t *srv = srr_udp_server_create(port, &cfg);
@@ -117,6 +121,14 @@ int main(int argc, char **argv) {
 
     printf("hello_meter listening on srr_udp :%u svc=0x%04X\n", port, LUX_SRR_SVC_UI);
     for (;;) {
+        if (watch_stdin) {
+            struct pollfd pfd = { .fd = STDIN_FILENO, .events = POLLIN, .revents = 0 };
+            if (poll(&pfd, 1, 0) > 0 && (pfd.revents & (POLLHUP | POLLERR))) break;
+            if (pfd.revents & POLLIN) {
+                char tmp[16];
+                if (read(STDIN_FILENO, tmp, sizeof(tmp)) <= 0) break;
+            }
+        }
         srr_udp_peer_t *p = NULL;
         if (srr_udp_server_receive(srv, &hdr, rx, sizeof(rx), &rlen, &p, 33) == 0) {
             if (tr.peer) srr_udp_peer_free(tr.peer);

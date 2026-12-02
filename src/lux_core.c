@@ -280,6 +280,24 @@ void lux_mark_all_dirty(lux_region_t *regions, size_t count) {
     }
 }
 
+void lux_mark_dirty_upward(lux_region_t *regions, size_t count, uint16_t id) {
+    uint16_t cur = id;
+    for (size_t depth = 0; depth < count && cur != 0; depth++) {
+        uint16_t next = 0;
+        int found = 0;
+        for (size_t i = 0; i < count; i++) {
+            if (regions[i].id == cur) {
+                regions[i].flags |= LUX_REG_DIRTY;
+                next = regions[i].parent_id;
+                found = 1;
+                break;
+            }
+        }
+        if (!found) break;
+        cur = next;
+    }
+}
+
 void lux_flow_init(lux_flow_t *f) {
     f->in_flight = 0;
     f->dirty_pending = 0;

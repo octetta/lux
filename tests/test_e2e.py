@@ -113,5 +113,61 @@ def main():
         emu.wait()
 
 
+def test_hello_meter_and_flow_control():
+    hm = subprocess.Popen(
+        ["./build/hello_meter", "19104"],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+    time.sleep(0.1)
+    try:
+        ui = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        ui.settimeout(0.15)
+
+        def recv_all():
+            chunks = []
+            while True:
+                try:
+                    d, _ = ui.recvfrom(2048)
+                    _, svc, op, _, pay = srr_unpack(d)
+                    assert svc == 0x0060 and op == 0x0002
+                    chunks.append(pay)
+                except socket.timeout:
+                    break
+            return chunks
+
+        def send_in(ev_type: int, x: int = 0, y: int = 0, code: int = 0):
+            pkt = struct.pack("<BBHhhHH", 0x49, ev_type, 0, x, y, code, 0)
+            ui.sendto(srr_pack(5, 0x0060, 0x0001, pkt), ("127.0.0.1", 19104))
+
+        # 1. EXPOSE returns full 233B frame; ACK clears in_flight
+        send_in(6)
+        chunks = recv_all()
+        assert len(chunks) == 1 and len(chunks[0]) == 233, f"expected 233B EXPOSE, got {[len(c) for c in chunks]}"
+        send_in(7)
+        time.sleep(0.05)
+
+        # 2. First drag emits 74B delta (slider + meter) and sets in_flight=1
+        send_in(1, x=250, y=74, code=1)
+        chunks = recv_all()
+        assert len(chunks) == 1 and len(chunks[0]) == 74, f"expected 74B delta, got {[len(c) for c in chunks]}"
+
+        # 3. Second drag WITHOUT ACK must be held back by lux_flow_t
+        send_in(2, x=400, y=74, code=1)
+        held = recv_all()
+        assert len(held) == 0, f"expected 0 chunks before ACK, got {len(held)}"
+
+        # 4. Sending ACK releases the pending dirty delta
+        send_in(7)
+        released = recv_all()
+        assert len(released) == 1 and len(released[0]) == 74, f"expected 74B after ACK, got {[len(c) for c in released]}"
+
+        print("test_e2e hello_meter + slow-ACK flow control passed (233B EXPOSE, 74B delta)")
+    finally:
+        hm.terminate()
+        hm.wait()
+
+
 if __name__ == "__main__":
     main()
+    test_hello_meter_and_flow_control()

@@ -145,6 +145,19 @@ int main(void) {
     assert(bus.poll_frame(bus.ctx, rx_wire, sizeof(rx_wire), &rx_len) == 0);
     assert(rx_len == LUX_INPUT_WIRE_SIZE && memcmp(rx_wire, wire_in, LUX_INPUT_WIRE_SIZE) == 0);
 
+    /* lux_mark_dirty_upward propagates to ancestors and is safe on parent cycles */
+    lux_region_t tree[4] = {
+        { 1, 0, 0, 0, 10, 10, 0, 0, 0, 0, 0 },
+        { 2, 1, 0, 0, 10, 10, 0, 0, 0, 0, 0 },
+        { 3, 2, 0, 0, 10, 10, 0, 0, 0, 0, 0 },
+        { 4, 4, 0, 0, 10, 10, 0, 0, 0, 0, 0 } /* self-cycle */
+    };
+    lux_mark_dirty_upward(tree, 4, 3);
+    assert((tree[0].flags & LUX_REG_DIRTY) && (tree[1].flags & LUX_REG_DIRTY) &&
+           (tree[2].flags & LUX_REG_DIRTY) && !(tree[3].flags & LUX_REG_DIRTY));
+    lux_mark_dirty_upward(tree, 4, 4);
+    assert(tree[3].flags & LUX_REG_DIRTY);
+
     printf("test_lux_core passed (wire codec + filter/opaque routing + flow control + lux_srr + %zu-byte batch)\n", w.len);
     return 0;
 }

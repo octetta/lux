@@ -100,7 +100,12 @@ typedef struct {
     int (*poll_frame)(void *ctx, void *buf, size_t cap, size_t *out_len);
 } lux_bus_t;
 
-/* Stack-allocated binary draw stream builder */
+/*
+ * Stack-allocated binary draw stream builder.
+ * Contract: every lux_begin_batch() must be paired with lux_end_batch() before
+ * sending w->buf or starting another batch. On overflow, lux_end_batch() rolls
+ * w->len back to w->batch_offset so previously completed batches remain valid.
+ */
 typedef struct {
     uint8_t *buf;
     size_t   cap;
@@ -109,7 +114,13 @@ typedef struct {
     int      overflow;
 } lux_writer_t;
 
-/* 2-byte link flow-control state to pace frame flushes over UART/UDP */
+/*
+ * 2-byte link flow-control state to pace frame flushes over UART/UDP:
+ *   - On LUX_IN_ACK:    lux_flow_on_ack(&flow)
+ *   - On LUX_IN_EXPOSE: lux_flow_on_expose(&flow); lux_mark_all_dirty(...)
+ *   - Before flushing:  check lux_flow_can_flush(&flow); set LUX_DRAW_FLUSH on
+ *                       the final batch, then call lux_flow_on_flush(&flow).
+ */
 typedef struct {
     uint8_t in_flight;
     uint8_t dirty_pending;
@@ -148,6 +159,7 @@ int           lux_route_input(lux_region_t *regions, size_t count,
                               const lux_input_t *in, lux_input_cb_t cb, void *user);
 lux_region_t *lux_hit_test(lux_region_t *regions, size_t count, int16_t x, int16_t y);
 void          lux_mark_all_dirty(lux_region_t *regions, size_t count);
+void          lux_mark_dirty_upward(lux_region_t *regions, size_t count, uint16_t id);
 
 /* Flow-control helpers */
 void lux_flow_init(lux_flow_t *f);
