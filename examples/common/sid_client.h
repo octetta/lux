@@ -1,8 +1,12 @@
 #ifndef LUX_SID_CLIENT_H
 #define LUX_SID_CLIENT_H
 
+#include "srr/srr.h"
 #include "srr/srr_sid.h"
 #include "srr/srr_udp.h"
+#if !defined(SRR_VERSION_HEX) || SRR_VERSION_HEX < 0x000102
+#error "lux requires srr >= 0.1.2 (for SRR_SID_OP_IDENTIFY)"
+#endif
 #include <math.h>
 #include <stdint.h>
 #include <string.h>

@@ -16,10 +16,16 @@ mkdir -p "$DEST/include/srr" "$DEST/src"
 cp "$SRR_SRC"/include/srr/*.h "$DEST/include/srr/"
 cp "$SRR_SRC"/src/*.c "$SRR_SRC"/src/*.h "$DEST/src/"
 
-if git -C "$SRR_SRC" rev-parse HEAD >/dev/null 2>&1; then
-    git -C "$SRR_SRC" rev-parse HEAD > "$DEST/SRR_REV"
-else
-    echo "unknown" > "$DEST/SRR_REV"
+VER="unknown"
+if [ -f "$SRR_SRC/VERSION" ]; then
+    VER="$(tr -d ' \t\r\n' < "$SRR_SRC/VERSION")"
 fi
 
-echo "Vendored srr @ $(cat "$DEST/SRR_REV")"
+if git -C "$SRR_SRC" rev-parse HEAD >/dev/null 2>&1; then
+    REV="$(git -C "$SRR_SRC" rev-parse HEAD)"
+else
+    REV="unknown"
+fi
+
+echo "$VER $REV" > "$DEST/SRR_REV"
+echo "Vendored srr v$VER @ $REV"

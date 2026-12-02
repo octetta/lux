@@ -22,8 +22,8 @@ extern "C" {
 /* Project Version */
 #define SRR_VERSION_MAJOR    0
 #define SRR_VERSION_MINOR    1
-#define SRR_VERSION_PATCH    0
-#define SRR_VERSION_STRING   "0.1.0"
+#define SRR_VERSION_PATCH    2
+#define SRR_VERSION_STRING   "0.1.2"
 #define SRR_VERSION_HEX      ((SRR_VERSION_MAJOR << 16) | (SRR_VERSION_MINOR << 8) | (SRR_VERSION_PATCH))
 
 /* Wire & Framing Protocol Version */
