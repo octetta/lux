@@ -1,20 +1,30 @@
 # Implementation & Wire Metrics
 
-Memorialized baseline measurements for **`lux` `v0.1.0`** layered on **`srr` `@ 3c66e17e6d8f2a609c3b8dbef9525b416c693406`** (`github.com/octetta/srr`, recorded in [`vendor/srr/SRR_REV`](../vendor/srr/SRR_REV)).
+Memorialized measurements for **`lux` `v0.1.1`** layered on **`srr` `v0.1.2`** (`github.com/octetta/srr`, recorded in [`vendor/srr/SRR_REV`](../vendor/srr/SRR_REV)).
 
 ---
 
 ## 1. Lines of Code (`wc -l`)
 
+### `lux` (`v0.1.1`)
+
 | Component | Files | Lines | Notes |
 | :--- | :--- | ---: | :--- |
 | **`lux` Core Library** | `include/lux/{lux.h,lux_srr.h}`, `src/{lux_core.c,lux_srr.c}` | **512** | Zero-alloc router, codecs, 11 opcodes, flow control |
-| **Core Unit Tests** | `tests/test_lux_core.c` | **97** | Wire round-trip, filter routing, flow state, overflow |
-| **Web Sink + Elixir OTP Relay** | `sinks/web/index.html` (294), `sinks/web/lux_relay.exs` (211) | **505** | HiDPI `<canvas>`, `Srr.Wire`, `Supervisor`, `Bandit` |
-| **6-Chip SID Console (GUI Engine)** | `examples/sid_console/sid_console.c` | **1,257** | 80 regions, 6-chip cache, ARP, detune, `srr_udp` UI+SID |
-| **80×24 SID TUI** | `examples/sid_tui/sid_tui.c` | **796** | 68 regions, 24-bit SGR, Braille scope, SGR mouse |
-| **6-Chip SID Emulator (`sid-emu`)** | `sid-emu/{sid_dsp.*,sid_audio.*,sid_emu.c,miniaudio_impl.c}` | **976** | C99 6-chip/18v DSP, `miniaudio` 48 kHz, P1 UART bridge |
-| **Vendored `srr` (Used Modules)** | `vendor/srr/src/{srr_wire.c,srr_udp.c,srr_serial.c}` | **974** | Framing, CRC-16, COBS, UDP & POSIX serial |
+| **Core & E2E Tests** | `tests/test_lux_core.c` (150), `tests/test_e2e.py` (117) | **267** | Wire round-trip, filter routing, flow state, UDP E2E |
+| **Web Sink + Elixir OTP Relay** | `sinks/web/index.html` (326), `sinks/web/lux_relay.exs` (223) | **549** | HiDPI `<canvas>`, `wheel`/touch, `Srr.Wire`, `Bandit` |
+| **Shared SID Client Helpers** | `examples/common/sid_client.h` | **107** | `SID_NOTES[24]`, detune/arp math, diff pulse, `IDENTIFY` |
+| **6-Chip SID Console (GUI Engine)** | `examples/sid_console/sid_console.c` | **1,272** | 80 regions, value-diff dirtying, 6-chip cache, `srr_udp` |
+| **80×24 SID TUI** | `examples/sid_tui/sid_tui.c` | **855** | 68 regions, 24-bit SGR, Braille scope, SGR mouse/wheel |
+| **6-Chip SID Emulator (`sid-emu`)** | `sid-emu/{sid_dsp.*,sid_audio.*,sid_emu.c,miniaudio_impl.c}` | **975** | C99 6-chip/18v DSP, `miniaudio` 48 kHz, P1 UART bridge |
+| **Vendored `srr` (Compiled `.c`)** | `vendor/srr/src/{srr_wire.c,srr_udp.c,srr_serial.c}` | **974** | Framing, CRC-16, COBS, UDP & POSIX serial |
+
+### `srr` (`v0.1.2`, `~/book/srr`)
+
+| Scope | Files | Lines | Notes |
+| :--- | :--- | ---: | :--- |
+| **Full `srr` C99 Library** | `include/srr/*.h` (1,495), `src/*.c` (4,878) | **6,373** | POSIX/IPC, Win32, Tiny/Embedded, ESP32, P1, UDP, Serial, Resolver |
+| **Subset Used by `lux` + `sid-emu`** | `srr.h` (291), `srr_sid.h` (162), `srr_wire.*` (443), `srr_udp.*` (465), `srr_serial.*` (438) | **1,799** | **974** `.c` lines + **825** `.h` lines |
 
 ---
 
@@ -28,7 +38,7 @@ Memorialized baseline measurements for **`lux` `v0.1.0`** layered on **`srr` `@ 
 
 ### `srr` Transport Calls (`srr_udp.h`, `srr_serial.h`)
 - **UDP Server (`sid_console` / `sid_emu`)**: `srr_udp_server_create()`, `srr_udp_server_receive()`, `srr_udp_server_reply()`, `srr_udp_peer_free()`, `srr_udp_close()`
-- **UDP Client (`sid_console` -> `sid_emu`)**: `srr_udp_client_create()`, `srr_udp_pulse()`, `srr_udp_request()`
+- **UDP Client (`sid_console` / `sid_tui` -> `sid_emu`)**: `srr_udp_client_create()`, `srr_udp_pulse()`, `srr_udp_request()`
 - **Serial P1 Bridge (`sid_emu --uart`)**: `srr_serial_open()`, `srr_serial_pulse()`, `srr_serial_request()`, `srr_serial_close()`
 
 ---
@@ -39,12 +49,13 @@ Memorialized baseline measurements for **`lux` `v0.1.0`** layered on **`srr` `@ 
 
 | Message | Direction | `lux`/SID Payload | Total `srr_udp` Frame | Notes |
 | :--- | :--- | ---: | ---: | :--- |
-| **Pointer / Key / `EXPOSE` / `ACK`** | Sink -> Engine (`0x0060/0x0001`) | 12 B | **46 B** | Fixed-size inward photon |
+| **Pointer / Key / Wheel / `EXPOSE` / `ACK`** | Sink -> Engine (`0x0060/0x0001`) | 12 B | **46 B** | Fixed-size inward photon |
 | **Single Slider Drag (`HBAR`/`VBAR`)** | Engine -> Sink (`0x0060/0x0002`) | 27 B | **61 B** | `14B` batch hdr + `13B` bar op + `FLUSH` |
 | **Full 80-Region Repaint (`EXPOSE`)** | Engine -> Sink (`0x0060/0x0002`) | 4,842 B | **4,978 B** | Sent as 4 chunks (`<= 1400B` payload each) |
 | **Single SID Register Tweak** | Console/TUI -> SID (`0x005x/0x0001`) | 2 B | **36 B** | `WRITE_REG` (`[reg, val]`) |
 | **Multi-Reg Edit (2–4 regs, e.g. Note-On)** | Console/TUI -> SID (`0x005x/0x0002`) | 4–8 B | **38–42 B** | `WRITE_BATCH` |
 | **Full 1-Chip SID Dump** | Console/TUI -> SID (`0x005x/0x0003`) | 25 B | **59 B** | `WRITE_DUMP` (`$D400–$D418`) |
+| **`IDENTIFY` Capability Reply** | `sid_emu` -> Console/TUI (`0x0050/0x0014`) | 4 B | **38 B** | `[backend, chips, voices, ntsc]` |
 | **Reverse Telemetry + Scope Pulse** | `sid_emu` -> Console (`0x0060/0x0015`) | 20 B | **54 B** | `[backend, chips, voices, flags, scope[16]]` |
 
 ### Bandwidth Budget Example (60 Hz Interaction)
