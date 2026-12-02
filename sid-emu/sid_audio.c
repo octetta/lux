@@ -67,12 +67,24 @@ static void audio_data_cb(ma_device *dev, void *output, const void *input, ma_ui
         else if (out[i] < -1.0f) out[i] = -1.0f;
     }
 
-    if (frames >= 16) {
+    if (frames >= 64) {
         int8_t snap[16];
-        size_t stride = frames / 16;
+        size_t stride = 4; /* 16 * 4 = 64 samples (~1.33ms @ 48kHz) */
+        size_t start = 0;
+        size_t limit = frames - 16 * stride;
+        float prev_m = 0.5f * (out[0] + out[1]);
+        for (size_t s = 1; s < limit; s++) {
+            float cur_m = 0.5f * (out[s * 2] + out[s * 2 + 1]);
+            if (prev_m <= 0.0f && cur_m > 0.0f) {
+                start = s;
+                break;
+            }
+            prev_m = cur_m;
+        }
         for (size_t i = 0; i < 16; i++) {
-            float m = 0.5f * (out[i * stride * 2] + out[i * stride * 2 + 1]);
-            int v = (int)(m * 127.0f);
+            size_t idx = start + i * stride;
+            float m = 0.5f * (out[idx * 2] + out[idx * 2 + 1]);
+            int v = (int)(m * 220.0f);
             if (v > 127) v = 127;
             if (v < -127) v = -127;
             snap[i] = (int8_t)v;

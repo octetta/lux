@@ -32,7 +32,7 @@ make
 make sid-emu
 
 # 3. Terminal 2: Start the lux Elixir/WebSocket relay + sid_console
-make demo
+make gui
 ```
 
 Open `http://localhost:4000` in your browser and play notes with `Z–M` / `Q–U` or click/drag the controls.
@@ -53,6 +53,8 @@ To inspect incoming register dumps without opening an audio device:
 | `--ntsc` | PAL (`985248.4` Hz) | Use NTSC SID clock (`1022727.1` Hz) |
 | `--uart <dev>` | off | Forward `0x0050..0x0055` to a Parallax P1 over `srr_serial` UART (auto-falls back to local DSP if unplugged) |
 | `--baud <rate>` | `115200` | UART baud rate when `--uart` is active |
+| `--load <file>` | off | Load a 150-byte (`6×25`) binary register patch on startup |
+| `--save <file>` | off | Save the 150-byte (`6×25`) binary register patch on exit |
 | `--no-audio` | off | Run headless without opening a `miniaudio` playback device |
 | `--stdout` / `--dry-run` | off | Implies `--no-audio`; print 25-byte hex register dumps to stdout |
 | `--check` | — | Run built-in `WRITE_DUMP` / `READ_REGS` / DSP render self-test |

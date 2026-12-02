@@ -264,6 +264,8 @@ int main(int argc, char **argv) {
     uint16_t srr_port = SRR_UDP_DEFAULT_PORT; /* 8888 */
     uint16_t ui_port  = 9100u;
     const char *uart_dev = NULL;
+    const char *load_path = NULL;
+    const char *save_path = NULL;
     uint32_t uart_baud = 115200u;
     int use_audio = 1;
     int log_regs = 0;
@@ -281,6 +283,10 @@ int main(int argc, char **argv) {
             uart_dev = argv[++i];
         } else if (strcmp(argv[i], "--baud") == 0 && i + 1 < argc) {
             uart_baud = (uint32_t)atoi(argv[++i]);
+        } else if (strcmp(argv[i], "--load") == 0 && i + 1 < argc) {
+            load_path = argv[++i];
+        } else if (strcmp(argv[i], "--save") == 0 && i + 1 < argc) {
+            save_path = argv[++i];
         } else if (strcmp(argv[i], "--no-audio") == 0) {
             use_audio = 0;
         } else if (strcmp(argv[i], "--stdout") == 0 || strcmp(argv[i], "--dry-run") == 0) {
@@ -291,7 +297,7 @@ int main(int argc, char **argv) {
         } else if (strcmp(argv[i], "--parent-stdin") == 0) {
             watch_stdin = 1;
         } else if (strcmp(argv[i], "-h") == 0 || strcmp(argv[i], "--help") == 0) {
-            printf("Usage: %s [-p srr_udp_port] [--uart /dev/ttyUSB0] [--baud 115200] [--ntsc] [--no-audio] [--stdout] [--parent-stdin] [--check]\n", argv[0]);
+            printf("Usage: %s [-p srr_udp_port] [--uart /dev/ttyUSB0] [--baud 115200] [--load file] [--save file] [--ntsc] [--no-audio] [--stdout] [--parent-stdin] [--check]\n", argv[0]);
             return 0;
         }
     }
@@ -347,6 +353,22 @@ int main(int argc, char **argv) {
 
     sid_emu_state_t st;
     state_init(&st, clock_hz);
+
+    if (load_path) {
+        FILE *fp = fopen(load_path, "rb");
+        if (fp) {
+            size_t got = fread(st.regs, 1, sizeof(st.regs), fp);
+            fclose(fp);
+            if (got == sizeof(st.regs)) {
+                fprintf(stderr, "sid_emu: loaded %zu-byte 6-chip patch from %s\n", got, load_path);
+                if (audio) {
+                    for (uint8_t c = 0; c < SRR_SID_MAX_CHIPS; c++) {
+                        sid_audio_update_chip(audio, c, st.regs[c]);
+                    }
+                }
+            }
+        }
+    }
 
     uint8_t payload[512];
     uint8_t reply[64];
@@ -481,6 +503,15 @@ int main(int argc, char **argv) {
             if (log_regs) {
                 print_regs(chip, st.regs[chip]);
             }
+        }
+    }
+
+    if (save_path) {
+        FILE *fp = fopen(save_path, "wb");
+        if (fp) {
+            fwrite(st.regs, 1, sizeof(st.regs), fp);
+            fclose(fp);
+            fprintf(stderr, "sid_emu: saved 6-chip patch to %s\n", save_path);
         }
     }
 

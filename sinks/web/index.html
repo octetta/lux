@@ -115,6 +115,7 @@
     });
     let activeKeyCode = 0;
     window.addEventListener("keydown", (ev) => {
+      if (ev.ctrlKey || ev.altKey || ev.metaKey) return;
       if (!ev.repeat) {
         const code = ev.keyCode & 0xffff;
         activeKeyCode = code;
@@ -122,6 +123,7 @@
       }
     });
     window.addEventListener("keyup", (ev) => {
+      if (ev.ctrlKey || ev.altKey || ev.metaKey) return;
       const code = ev.keyCode & 0xffff;
       if (code === activeKeyCode) activeKeyCode = 0;
       sendInput(5, 0, 0, code, mods(ev));

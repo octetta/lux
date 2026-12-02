@@ -38,7 +38,7 @@ Dragging a slider or toggling a voice parameter updates only the dirty region in
    If you don't have a Parallax Propeller P1 connected, run `make sid-emu` to turn `sid_console`'s `srr_udp` register pulses into real-time 48 kHz audio via the built-in C99 SID DSP and `miniaudio`. See [sid-emu/README.md](sid-emu/README.md).
 4. **Launch the single-file Elixir OTP supervisor & WebSocket relay** (requires Elixir >= 1.15):
    ```sh
-   make demo
+   make gui
    ```
    Open `http://localhost:4000` in a browser. Elixir spawns and supervises `build/sid_console` via an Erlang `Port`, serves `sinks/web/index.html`, upgrades `/ws`, and relays binary `LUX_DIR_INPUT` and `LUX_DIR_DRAW` frames over `srr_udp` (`Srr.Wire`). Play notes by clicking the 2-octave keyboard or typing on `Z–M` (lower octave) and `Q–U` (upper octave).
 
@@ -53,7 +53,8 @@ lux/
 ├── README.md                       # Project overview and quick start
 ├── docs/
 │   ├── ARCHITECTURE.md             # Spatial event model, wire protocol, and evolution diagrams
-│   ├── COMPARISON.md               # Honest comparison vs. LVGL, ImGui, LiveView, VNC, and Photon
+│   ├── COMPARISON.md               # Honest comparison vs. LVGL, ImGui, LiveView, Scenic, Tcl/Tk, Win32
+│   ├── METRICS.md                  # Measured LOC, API surface, and wire bandwidth (lux v0.1.0 + srr)
 │   └── assets/lux-logo.svg         # Geometric project logo
 ├── include/lux/
 │   ├── lux.h                       # Alignment-safe wire codecs, region table, router, writer, flow state
@@ -62,8 +63,10 @@ lux/
 │   ├── lux_core.c                  # C99 implementation of codecs, filter routing, and opcode writer
 │   └── lux_srr.c                   # srr transport vtable glue
 ├── examples/
-│   └── sid_console/
-│       └── sid_console.c           # 3-voice SID + Filter + $D400-$D418 Hex Matrix + Scope + Keyboard
+│   ├── sid_console/
+│   │   └── sid_console.c           # 3-voice SID + Filter + $D400-$D418 Hex Matrix + Scope + Keyboard (640x360)
+│   └── sid_tui/
+│       └── sid_tui.c               # Native 80x24 ANSI/SGR-mouse TUI sharing sid_emu via srr_udp
 ├── sid-emu/
 │   ├── README.md                   # Local 6-chip SID (srr + miniaudio / P1 UART) guide
 │   ├── sid_dsp.c                   # C99 3-voice MOS 6581/8580 SID DSP

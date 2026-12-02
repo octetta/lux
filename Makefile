@@ -13,26 +13,34 @@ SRR_NET_SRCS = vendor/srr/src/srr_udp.c vendor/srr/src/srr_wire.c
 SRR_EMU_SRCS = $(SRR_NET_SRCS) vendor/srr/src/srr_serial.c
 EMU_OBJS     = $(BUILD)/sid_dsp.o $(BUILD)/sid_audio.o $(BUILD)/miniaudio.o
 
-.PHONY: all help version test demo console sid-emu sid-emu-pal sid-emu-stdout sid-p1 sync-srr clean-stale clean
-
-all: $(BUILD)/liblux.a $(BUILD)/sid_console $(BUILD)/sid_emu
-
-version:
-	@echo "lux v$(VERSION)"
+.DEFAULT_GOAL := help
+.PHONY: help all version test gui demo tui console sid-emu sid-emu-pal sid-emu-stdout sid-p1 sync-srr clean-stale clean
 
 help:
-	@echo "lux targets:"
-	@echo "  make all             Build liblux.a, sid_console, and sid_emu (default)"
+	@echo "lux v$(VERSION) targets:"
+	@echo "  make all             Build liblux.a, sid_console, sid_tui, and sid_emu"
 	@echo "  make test            Run unit tests and --check self-tests"
 	@echo "  make sid-emu         Start 6-chip miniaudio SID emulator (NTSC, UDP :8888)"
 	@echo "  make sid-emu-pal     Start 6-chip miniaudio SID emulator (PAL, UDP :8888)"
 	@echo "  make sid-emu-stdout  Run sid_emu headless and print register dumps"
 	@echo "  make sid-p1          Bridge UDP :8888 to Parallax P1 UART (UART=$(UART), BAUD=$(BAUD))"
-	@echo "  make demo            Start Elixir OTP relay + sid_console (http://localhost:4000)"
+	@echo "  make gui             Start Elixir OTP relay + Web GUI (http://localhost:4000)"
+	@echo "  make tui             Run 80x24 ANSI TUI (simultaneously with Web GUI)"
 	@echo "  make console         Run sid_console standalone on srr_udp :9100"
+	@echo "  make version         Print version"
 	@echo "  make sync-srr        Copy srr C sources from SRR_DIR=$(SRR_DIR) into vendor/srr"
 	@echo "  make clean-stale     Kill any leftover sid_console / sid_emu / lux_relay processes"
 	@echo "  make clean           Remove build artifacts"
+	@echo ""
+	@echo "Demo quickstart (3 terminals):"
+	@echo "  1. make sid-emu      # 6-chip SID server on srr_udp :8888 (or make sid-p1)"
+	@echo "  2. make gui          # Elixir OTP relay + Web GUI -> http://localhost:4000"
+	@echo "  3. make tui          # Simultaneous 80x24 ANSI TUI (optional)"
+
+all: $(BUILD)/liblux.a $(BUILD)/sid_console $(BUILD)/sid_tui $(BUILD)/sid_emu
+
+version:
+	@echo "lux v$(VERSION)"
 
 $(BUILD):
 	mkdir -p $(BUILD)
@@ -47,6 +55,9 @@ $(BUILD)/liblux.a: $(LIB_OBJS)
 	$(AR) rcs $@ $^
 
 $(BUILD)/sid_console: examples/sid_console/sid_console.c $(BUILD)/liblux.a $(SRR_NET_SRCS) | $(BUILD)
+	$(CC) $(CFLAGS) $(INC) $< $(BUILD)/liblux.a $(SRR_NET_SRCS) -lm -o $@
+
+$(BUILD)/sid_tui: examples/sid_tui/sid_tui.c $(BUILD)/liblux.a $(SRR_NET_SRCS) | $(BUILD)
 	$(CC) $(CFLAGS) $(INC) $< $(BUILD)/liblux.a $(SRR_NET_SRCS) -lm -o $@
 
 $(BUILD)/sid_dsp.o: sid-emu/sid_dsp.c sid-emu/sid_dsp.h | $(BUILD)
@@ -64,9 +75,10 @@ $(BUILD)/sid_emu: sid-emu/sid_emu.c $(EMU_OBJS) $(SRR_EMU_SRCS) | $(BUILD)
 $(BUILD)/test_lux_core: tests/test_lux_core.c $(BUILD)/lux_core.o | $(BUILD)
 	$(CC) $(CFLAGS) $(INC) $< $(BUILD)/lux_core.o -o $@
 
-test: $(BUILD)/test_lux_core $(BUILD)/sid_console $(BUILD)/sid_emu
+test: $(BUILD)/test_lux_core $(BUILD)/sid_console $(BUILD)/sid_tui $(BUILD)/sid_emu
 	./$(BUILD)/test_lux_core
 	./$(BUILD)/sid_console --check
+	./$(BUILD)/sid_tui --check
 	./$(BUILD)/sid_emu --check
 
 sid-emu: $(BUILD)/sid_emu
@@ -84,8 +96,13 @@ sid-p1: $(BUILD)/sid_emu
 console: $(BUILD)/sid_console
 	./$(BUILD)/sid_console
 
-demo: all
+gui: $(BUILD)/sid_console
 	elixir sinks/web/lux_relay.exs
+
+demo: gui
+
+tui: $(BUILD)/sid_tui
+	./$(BUILD)/sid_tui
 
 sync-srr:
 	./scripts/sync_srr.sh $(SRR_DIR)

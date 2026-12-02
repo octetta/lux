@@ -82,8 +82,8 @@ static const sid_preset_t PRESETS[] = {
     {
         "PWM LEAD",
         {
-            0x2B, 0x11, 0x00, 0x08, 0x41, 0x19, 0xA6, /* V1: Pulse, A=1 D=9 S=A R=6 */
-            0x36, 0x11, 0x00, 0x06, 0x21, 0x28, 0x95, /* V2: Saw detuned */
+            0x2B, 0x11, 0x00, 0x08, 0x40, 0x19, 0xA6, /* V1: Pulse, A=1 D=9 S=A R=6 */
+            0x36, 0x11, 0x00, 0x06, 0x20, 0x28, 0x95, /* V2: Saw detuned */
             0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, /* V3: Off */
             0x00, 0x88, 0x73, 0x1F                    /* Filter: FC=0x440, Res=7, V1+V2, LP, Vol=15 */
         }
@@ -91,7 +91,7 @@ static const sid_preset_t PRESETS[] = {
     {
         "303 ACID BASS",
         {
-            0x56, 0x08, 0x00, 0x04, 0x21, 0x07, 0x43, /* V1: Saw, punchy decay */
+            0x56, 0x08, 0x00, 0x04, 0x20, 0x07, 0x43, /* V1: Saw, punchy decay */
             0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
             0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
             0x00, 0x42, 0xD1, 0x1F                    /* Filter: Low FC, High Res=13, V1, LP */
@@ -100,8 +100,8 @@ static const sid_preset_t PRESETS[] = {
     {
         "SYNC SCREAM",
         {
-            0x2B, 0x11, 0x00, 0x08, 0x23, 0x0A, 0xC6, /* V1: Saw + Sync */
-            0x70, 0x1D, 0x00, 0x08, 0x11, 0x00, 0xF0, /* V2: Tri master */
+            0x2B, 0x11, 0x00, 0x08, 0x22, 0x0A, 0xC6, /* V1: Saw + Sync */
+            0x70, 0x1D, 0x00, 0x08, 0x10, 0x00, 0xF0, /* V2: Tri master */
             0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
             0x00, 0xB8, 0x81, 0x1F
         }
@@ -109,8 +109,8 @@ static const sid_preset_t PRESETS[] = {
     {
         "SID 808 KICK",
         {
-            0xE0, 0x02, 0x00, 0x08, 0x11, 0x05, 0x02, /* V1: Low Triangle, rapid decay */
-            0x00, 0x20, 0x00, 0x00, 0x81, 0x01, 0x01, /* V2: Short noise click */
+            0xE0, 0x02, 0x00, 0x08, 0x10, 0x05, 0x02, /* V1: Low Triangle, rapid decay */
+            0x00, 0x20, 0x00, 0x00, 0x80, 0x01, 0x01, /* V2: Short noise click */
             0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
             0x00, 0x35, 0x41, 0x1F
         }
@@ -922,9 +922,11 @@ static void handle_input(const lux_input_t *in) {
         return;
     }
     if (in->type == LUX_IN_KEY_DOWN) {
-        int8_t semi = keycode_to_semitone(in->code);
-        if (semi >= 0 && semi != active_note) {
-            trigger_note(semi);
+        if ((in->modifiers & 6u) == 0) { /* Ignore Ctrl/Alt browser shortcuts (e.g. Ctrl+Shift+R) */
+            int8_t semi = keycode_to_semitone(in->code);
+            if (semi >= 0 && semi != active_note) {
+                trigger_note(semi);
+            }
         }
         return;
     }
@@ -983,12 +985,26 @@ static void probe_sid_status(void) {
 
     if (sid_backend != prev_b || sid_chips != prev_c || sid_voices != prev_v) {
         mark_dirty(ID_SID_STATUS);
-        /* If a SID just came online while previously offline, push current preset */
         if (prev_b == 0 && sid_backend != 0) {
             memset(last_pulsed_regs, 0, SRR_SID_NUM_REGS);
-            srr_udp_pulse(sid_ep, SRR_SVC_SID_CHIP(active_chip), SRR_SID_OP_WRITE_DUMP,
-                          sid_regs, SRR_SID_NUM_REGS);
-            memcpy(last_pulsed_regs, sid_regs, SRR_SID_NUM_REGS);
+        }
+    }
+
+    /* Passive sync: reflect external edits (e.g. from sid_tui) when idle */
+    if (sid_backend != 0 && active_note < 0 && grab_region_id == 0) {
+        uint8_t rx[SRR_SID_NUM_REGS];
+        if (srr_udp_request(sid_ep, SRR_SVC_SID_CHIP(active_chip), SRR_SID_OP_READ_REGS,
+                            NULL, 0, rx, sizeof(rx), &rlen, 15) == 0 &&
+            rlen >= SRR_SID_NUM_REGS) {
+            int any = 0;
+            for (size_t i = 0; i < SRR_SID_NUM_REGS; i++) if (rx[i]) { any = 1; break; }
+            if (any && memcmp(rx, sid_regs, SRR_SID_NUM_REGS) != 0) {
+                memcpy(sid_regs, rx, SRR_SID_NUM_REGS);
+                memcpy(chip_regs[active_chip], rx, SRR_SID_NUM_REGS);
+                memcpy(last_pulsed_regs, rx, SRR_SID_NUM_REGS);
+                sync_regions_from_regs();
+                lux_mark_all_dirty(regions, REGION_COUNT);
+            }
         }
     }
 }
@@ -1052,11 +1068,8 @@ static int ui_srr_rx(void *transport, uint16_t service_id, void *buf, size_t cap
             sid_chips   = t[1];
             sid_voices  = t[2];
             mark_dirty(ID_SID_STATUS);
-            if (prev_b == 0 && sid_backend != 0 && sid_ep) {
+            if (prev_b == 0 && sid_backend != 0) {
                 memset(last_pulsed_regs, 0, SRR_SID_NUM_REGS);
-                srr_udp_pulse(sid_ep, SRR_SVC_SID_CHIP(active_chip), SRR_SID_OP_WRITE_DUMP,
-                              sid_regs, SRR_SID_NUM_REGS);
-                memcpy(last_pulsed_regs, sid_regs, SRR_SID_NUM_REGS);
             }
         }
         memcpy(live_scope, t + 4, 16);
@@ -1153,10 +1166,8 @@ int main(int argc, char **argv) {
                 memcpy(last_pulsed_regs, rx_regs, SRR_SID_NUM_REGS);
                 sync_regions_from_regs();
             } else {
-                /* Fresh/unreachable SID: keep preset 0 and push full dump on first change */
+                /* Fresh/unreachable SID: keep preset 0 locally without blasting on startup */
                 memset(last_pulsed_regs, 0, SRR_SID_NUM_REGS);
-                srr_udp_pulse(sid_ep, SRR_SVC_SID_CHIP(0), SRR_SID_OP_WRITE_DUMP, sid_regs, SRR_SID_NUM_REGS);
-                memcpy(last_pulsed_regs, sid_regs, SRR_SID_NUM_REGS);
             }
             probe_sid_status();
         }
@@ -1194,8 +1205,12 @@ int main(int argc, char **argv) {
             rlen >= LUX_INPUT_WIRE_SIZE) {
             lux_input_t in;
             if (lux_read_input(rx_buf, rlen, &in) == 0) {
+                uint8_t before[SRR_SID_NUM_REGS];
+                memcpy(before, sid_regs, SRR_SID_NUM_REGS);
                 handle_input(&in);
-                pulse_sid_if_changed();
+                if (memcmp(before, sid_regs, SRR_SID_NUM_REGS) != 0) {
+                    pulse_sid_if_changed();
+                }
             }
         } else if (ui_tr.peer) {
             if (flow_state.in_flight && ++in_flight_ticks >= 15) {
@@ -1206,6 +1221,9 @@ int main(int argc, char **argv) {
             if (++telem_age_ticks >= 90 && ++sid_probe_ticks >= 45) {
                 sid_probe_ticks = 0;
                 has_live_scope = 0;
+                probe_sid_status();
+            } else if (sid_backend != 0 && active_note < 0 && grab_region_id == 0 && ++sid_probe_ticks >= 20) {
+                sid_probe_ticks = 0;
                 probe_sid_status();
             }
             if (active_note >= 0) {
