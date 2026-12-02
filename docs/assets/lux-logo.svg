@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" role="img" aria-label="lux logo">
+  <!-- Background badge matching lux palette -->
+  <rect x="4" y="4" width="120" height="120" rx="22" fill="#111317" stroke="#3d405b" stroke-width="2.5"/>
+
+  <!-- Back-to-front spatial regions (QNX Photon / lux region stack) -->
+  <rect x="24" y="28" width="52" height="52" rx="6" fill="#2b2d42" fill-opacity="0.7" stroke="#5fa8d3" stroke-width="2"/>
+  <rect x="52" y="48" width="52" height="52" rx="6" fill="#073b4c" fill-opacity="0.72" stroke="#06d6a0" stroke-width="2"/>
+
+  <!-- SRR bidirectional message rays: Inward (Input Photon) & Outward (Draw Stream) -->
+  <line x1="20" y1="96" x2="58" y2="58" stroke="#ffb703" stroke-width="3" stroke-linecap="round"/>
+  <polygon points="60,56 49,59 57,67" fill="#ffb703"/>
+
+  <line x1="108" y1="32" x2="70" y2="70" stroke="#ef476f" stroke-width="3" stroke-linecap="round"/>
+  <polygon points="68,72 79,69 71,61" fill="#ef476f"/>
+
+  <!-- Central lux photon node -->
+  <polygon points="64,46 82,64 64,82 46,64" fill="#111317" stroke="#edf2f4" stroke-width="2.5"/>
+  <circle cx="64" cy="64" r="5" fill="#06d6a0"/>
+</svg>

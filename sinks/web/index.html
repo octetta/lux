@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>lux — SID Console Sink</title>
+  <style>
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: #0b0d10;
+      color: #edf2f4;
+      font-family: monospace;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      height: 100vh;
+    }
+    canvas {
+      width: 960px;
+      height: 540px;
+      border: 1px solid #3d405b;
+      background: #111317;
+      cursor: crosshair;
+    }
+    #status {
+      margin-top: 8px;
+      font-size: 12px;
+      color: #8d99ae;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="screen" width="640" height="360"></canvas>
+  <div id="status">Connecting...</div>
+  <script>
+    const PALETTE = [
+      "#111317", "#f4f1de", "#e07a5f", "#81b29a",
+      "#f2cc8f", "#3d405b", "#5fa8d3", "#bc4749",
+      "#2b2d42", "#8d99ae", "#edf2f4", "#ffb703",
+      "#06d6a0", "#118ab2", "#ef476f", "#073b4c"
+    ];
+
+    const canvas = document.getElementById("screen");
+    const ctx = canvas.getContext("2d");
+    const statusEl = document.getElementById("status");
+    const dpr = Math.max(1, window.devicePixelRatio || 1);
+    const scale = 1.5 * dpr; /* 640x360 logical -> 960x540 CSS * dpr physical */
+    canvas.width = Math.round(640 * scale);
+    canvas.height = Math.round(360 * scale);
+    ctx.setTransform(scale, 0, 0, scale, 0, 0);
+    ctx.imageSmoothingEnabled = false;
+
+    const wsUrl = (location.protocol === "https:" ? "wss://" : "ws://") +
+                  (location.host || "localhost:4000") + "/ws";
+    let ws = null;
+
+    function connect() {
+      ws = new WebSocket(wsUrl);
+      ws.binaryType = "arraybuffer";
+
+      ws.onopen = () => {
+        statusEl.textContent = "Connected to " + wsUrl + " (Play keys: Z-M / Q-U or click)";
+        sendInput(6, 0, 0, 0, 0); // LUX_IN_EXPOSE
+      };
+      ws.onclose = () => {
+        statusEl.textContent = "Disconnected — retrying in 1s...";
+        setTimeout(connect, 1000);
+      };
+      ws.onmessage = (ev) => {
+        if (ev.data instanceof ArrayBuffer) {
+          renderDrawStream(ev.data);
+        }
+      };
+    }
+
+    function sendInput(type, x, y, code, modifiers) {
+      if (!ws || ws.readyState !== WebSocket.OPEN) return;
+      const buf = new ArrayBuffer(12);
+      const dv = new DataView(buf);
+      dv.setUint8(0, 0x49); // LUX_DIR_INPUT
+      dv.setUint8(1, type);
+      dv.setUint16(2, 0, true);
+      dv.setInt16(4, x, true);
+      dv.setInt16(6, y, true);
+      dv.setUint16(8, code, true);
+      dv.setUint16(10, modifiers, true);
+      ws.send(buf);
+    }
+
+    function canvasCoords(ev) {
+      const rect = canvas.getBoundingClientRect();
+      const x = Math.floor(((ev.clientX - rect.left) / rect.width) * 640);
+      const y = Math.floor(((ev.clientY - rect.top) / rect.height) * 360);
+      return [Math.max(0, Math.min(639, x)), Math.max(0, Math.min(359, y))];
+    }
+
+    function mods(ev) {
+      return (ev.shiftKey ? 1 : 0) | (ev.ctrlKey ? 2 : 0) | (ev.altKey ? 4 : 0);
+    }
+
+    canvas.addEventListener("pointerdown", (ev) => {
+      canvas.setPointerCapture(ev.pointerId);
+      const [x, y] = canvasCoords(ev);
+      sendInput(1, x, y, ev.buttons || 1, mods(ev));
+    });
+    canvas.addEventListener("pointermove", (ev) => {
+      if (ev.buttons === 0) return;
+      const [x, y] = canvasCoords(ev);
+      sendInput(2, x, y, ev.buttons, mods(ev));
+    });
+    canvas.addEventListener("pointerup", (ev) => {
+      const [x, y] = canvasCoords(ev);
+      sendInput(3, x, y, ev.buttons, mods(ev));
+    });
+    let activeKeyCode = 0;
+    window.addEventListener("keydown", (ev) => {
+      if (!ev.repeat) {
+        const code = ev.keyCode & 0xffff;
+        activeKeyCode = code;
+        sendInput(4, 0, 0, code, mods(ev));
+      }
+    });
+    window.addEventListener("keyup", (ev) => {
+      const code = ev.keyCode & 0xffff;
+      if (code === activeKeyCode) activeKeyCode = 0;
+      sendInput(5, 0, 0, code, mods(ev));
+    });
+    window.addEventListener("blur", () => {
+      if (activeKeyCode) {
+        sendInput(5, 0, 0, activeKeyCode, 0);
+        activeKeyCode = 0;
+      }
+    });
+
+    function renderDrawStream(arrayBuffer) {
+      const dv = new DataView(arrayBuffer);
+      const u8 = new Uint8Array(arrayBuffer);
+      let off = 0;
+      let needsAck = false;
+
+      while (off + 14 <= dv.byteLength) {
+        if (dv.getUint8(off) !== 0x50) break; // LUX_DIR_DRAW
+        const flags = dv.getUint8(off + 1);
+        if (flags & 0x01) needsAck = true;
+        const cx = dv.getInt16(off + 4, true);
+        const cy = dv.getInt16(off + 6, true);
+        const cw = dv.getInt16(off + 8, true);
+        const ch = dv.getInt16(off + 10, true);
+        const end = off + 14 + dv.getUint16(off + 12, true);
+        if (end > dv.byteLength) break;
+        off += 14;
+
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(cx, cy, cw, ch);
+        ctx.clip();
+
+        while (off < end) {
+          const op = dv.getUint8(off++);
+          if (op === 0x01) { // FILL_RECT
+            if (off + 9 > end) break;
+            ctx.fillStyle = PALETTE[dv.getUint8(off) & 15];
+            ctx.fillRect(dv.getInt16(off+1, true), dv.getInt16(off+3, true),
+                         dv.getInt16(off+5, true), dv.getInt16(off+7, true));
+            off += 9;
+          } else if (op === 0x02) { // STROKE_RECT
+            if (off + 9 > end) break;
+            const rx = dv.getInt16(off+1, true), ry = dv.getInt16(off+3, true);
+            const rw = dv.getInt16(off+5, true), rh = dv.getInt16(off+7, true);
+            ctx.fillStyle = PALETTE[dv.getUint8(off) & 15];
+            ctx.fillRect(rx, ry, rw, 1);
+            ctx.fillRect(rx, ry + rh - 1, rw, 1);
+            ctx.fillRect(rx, ry, 1, rh);
+            ctx.fillRect(rx + rw - 1, ry, 1, rh);
+            off += 9;
+          } else if (op === 0x03) { // LINE
+            if (off + 9 > end) break;
+            ctx.strokeStyle = PALETTE[dv.getUint8(off) & 15];
+            ctx.beginPath();
+            ctx.moveTo(dv.getInt16(off+1, true) + 0.5, dv.getInt16(off+3, true) + 0.5);
+            ctx.lineTo(dv.getInt16(off+5, true) + 0.5, dv.getInt16(off+7, true) + 0.5);
+            ctx.stroke();
+            off += 9;
+          } else if (op === 0x04) { // POLYLINE
+            if (off + 2 > end) break;
+            ctx.strokeStyle = PALETTE[dv.getUint8(off) & 15];
+            const n = dv.getUint8(off + 1);
+            off += 2;
+            if (off + n * 4 > end) break;
+            ctx.beginPath();
+            for (let i = 0; i < n; i++, off += 4) {
+              const px = dv.getInt16(off, true), py = dv.getInt16(off + 2, true);
+              i === 0 ? ctx.moveTo(px, py) : ctx.lineTo(px, py);
+            }
+            ctx.stroke();
+          } else if (op === 0x05) { // CIRCLE
+            if (off + 8 > end) break;
+            ctx.fillStyle = ctx.strokeStyle = PALETTE[dv.getUint8(off) & 15];
+            const fill = dv.getUint8(off + 1);
+            const ccx = dv.getInt16(off + 2, true), ccy = dv.getInt16(off + 4, true);
+            const r = dv.getUint16(off + 6, true);
+            off += 8;
+            ctx.beginPath();
+            ctx.arc(ccx, ccy, r, 0, Math.PI * 2);
+            fill ? ctx.fill() : ctx.stroke();
+          } else if (op === 0x06) { // TEXT
+            if (off + 8 > end) break;
+            const fg = dv.getUint8(off) & 15, bg = dv.getUint8(off + 1);
+            const scale = Math.max(1, dv.getUint8(off + 2));
+            const tx = dv.getInt16(off + 3, true), ty = dv.getInt16(off + 5, true);
+            const len = dv.getUint8(off + 7);
+            if (off + 8 + len > end) break;
+            const str = new TextDecoder().decode(u8.subarray(off + 8, off + 8 + len));
+            off += 8 + len;
+            ctx.font = `bold ${8 * scale}px monospace`;
+            ctx.textBaseline = "top";
+            if (bg !== 0xff) {
+              ctx.fillStyle = PALETTE[bg & 15];
+              ctx.fillRect(tx, ty, Math.ceil(ctx.measureText(str).width), 8 * scale);
+            }
+            ctx.fillStyle = PALETTE[fg];
+            ctx.fillText(str, tx, ty);
+          } else if (op === 0x07) { // BITMAP_1BPP
+            if (off + 8 > end) break;
+            const fg = dv.getUint8(off) & 15, bg = dv.getUint8(off + 1);
+            const bx = dv.getInt16(off + 2, true), by = dv.getInt16(off + 4, true);
+            const bw = dv.getUint8(off + 6), bh = dv.getUint8(off + 7);
+            const byteCount = Math.ceil((bw * bh) / 8);
+            if (off + 8 + byteCount > end) break;
+            off += 8;
+            for (let py = 0; py < bh; py++) {
+              for (let px = 0; px < bw; px++) {
+                const bitIdx = py * bw + px;
+                const bit = (u8[off + (bitIdx >> 3)] >> (7 - (bitIdx & 7))) & 1;
+                if (bit) {
+                  ctx.fillStyle = PALETTE[fg];
+                  ctx.fillRect(bx + px, by + py, 1, 1);
+                } else if (bg !== 0xff) {
+                  ctx.fillStyle = PALETTE[bg & 15];
+                  ctx.fillRect(bx + px, by + py, 1, 1);
+                }
+              }
+            }
+            off += byteCount;
+          } else if (op === 0x08) { // HBAR
+            if (off + 12 > end) break;
+            const fg = PALETTE[dv.getUint8(off) & 15], bg = PALETTE[dv.getUint8(off + 1) & 15];
+            const x = dv.getInt16(off+2, true), y = dv.getInt16(off+4, true);
+            const w = dv.getInt16(off+6, true), h = dv.getInt16(off+8, true);
+            const ratio = dv.getUint16(off+10, true) / 65535;
+            off += 12;
+            ctx.fillStyle = bg; ctx.fillRect(x, y, w, h);
+            ctx.fillStyle = fg; ctx.fillRect(x, y, Math.round(w * ratio), h);
+          } else if (op === 0x09) { // VBAR
+            if (off + 12 > end) break;
+            const fg = PALETTE[dv.getUint8(off) & 15], bg = PALETTE[dv.getUint8(off + 1) & 15];
+            const x = dv.getInt16(off+2, true), y = dv.getInt16(off+4, true);
+            const w = dv.getInt16(off+6, true), h = dv.getInt16(off+8, true);
+            const ratio = dv.getUint16(off+10, true) / 65535;
+            const fillH = Math.round(h * ratio);
+            off += 12;
+            ctx.fillStyle = bg; ctx.fillRect(x, y, w, h);
+            ctx.fillStyle = fg; ctx.fillRect(x, y + (h - fillH), w, fillH);
+          } else if (op === 0x0A) { // PALETTE
+            if (off + 4 > end) break;
+            const idx = dv.getUint8(off) & 15;
+            const r = dv.getUint8(off+1), g = dv.getUint8(off+2), b = dv.getUint8(off+3);
+            PALETTE[idx] = `rgb(${r},${g},${b})`;
+            off += 4;
+          } else if (op === 0x0B) { // BLIT_REGION
+            if (off + 12 > end) break;
+            const sx = dv.getInt16(off, true), sy = dv.getInt16(off+2, true);
+            const dx = dv.getInt16(off+4, true), dy = dv.getInt16(off+6, true);
+            const bw = dv.getInt16(off+8, true), bh = dv.getInt16(off+10, true);
+            off += 12;
+            ctx.drawImage(canvas, sx * scale, sy * scale, bw * scale, bh * scale, dx, dy, bw, bh);
+          } else {
+            break;
+          }
+        }
+        ctx.restore();
+      }
+      if (needsAck) {
+        sendInput(7, 0, 0, 0, 0); // LUX_IN_ACK
+      }
+    }
+
+    connect();
+  </script>
+</body>
+</html>

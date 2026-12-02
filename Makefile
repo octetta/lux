@@ -1,0 +1,99 @@
+CC        ?= cc
+CFLAGS    ?= -std=c99 -O2 -Wall -Wextra -Wpedantic
+INC        = -Iinclude -Ivendor/srr/include -Ivendor/srr/include/srr -Ivendor/miniaudio
+BUILD      = build
+VERSION   := $(shell cat VERSION)
+SRR_DIR   ?= ../srr
+SID_CLOCK ?= --ntsc
+UART      ?= /dev/ttyUSB0
+BAUD      ?= 115200
+
+LIB_OBJS     = $(BUILD)/lux_core.o $(BUILD)/lux_srr.o
+SRR_NET_SRCS = vendor/srr/src/srr_udp.c vendor/srr/src/srr_wire.c
+SRR_EMU_SRCS = $(SRR_NET_SRCS) vendor/srr/src/srr_serial.c
+EMU_OBJS     = $(BUILD)/sid_dsp.o $(BUILD)/sid_audio.o $(BUILD)/miniaudio.o
+
+.PHONY: all help version test demo console sid-emu sid-emu-pal sid-emu-stdout sid-p1 sync-srr clean-stale clean
+
+all: $(BUILD)/liblux.a $(BUILD)/sid_console $(BUILD)/sid_emu
+
+version:
+	@echo "lux v$(VERSION)"
+
+help:
+	@echo "lux targets:"
+	@echo "  make all             Build liblux.a, sid_console, and sid_emu (default)"
+	@echo "  make test            Run unit tests and --check self-tests"
+	@echo "  make sid-emu         Start 6-chip miniaudio SID emulator (NTSC, UDP :8888)"
+	@echo "  make sid-emu-pal     Start 6-chip miniaudio SID emulator (PAL, UDP :8888)"
+	@echo "  make sid-emu-stdout  Run sid_emu headless and print register dumps"
+	@echo "  make sid-p1          Bridge UDP :8888 to Parallax P1 UART (UART=$(UART), BAUD=$(BAUD))"
+	@echo "  make demo            Start Elixir OTP relay + sid_console (http://localhost:4000)"
+	@echo "  make console         Run sid_console standalone on srr_udp :9100"
+	@echo "  make sync-srr        Copy srr C sources from SRR_DIR=$(SRR_DIR) into vendor/srr"
+	@echo "  make clean-stale     Kill any leftover sid_console / sid_emu / lux_relay processes"
+	@echo "  make clean           Remove build artifacts"
+
+$(BUILD):
+	mkdir -p $(BUILD)
+
+$(BUILD)/lux_core.o: src/lux_core.c include/lux/lux.h | $(BUILD)
+	$(CC) $(CFLAGS) $(INC) -c $< -o $@
+
+$(BUILD)/lux_srr.o: src/lux_srr.c include/lux/lux.h include/lux/lux_srr.h | $(BUILD)
+	$(CC) $(CFLAGS) $(INC) -c $< -o $@
+
+$(BUILD)/liblux.a: $(LIB_OBJS)
+	$(AR) rcs $@ $^
+
+$(BUILD)/sid_console: examples/sid_console/sid_console.c $(BUILD)/liblux.a $(SRR_NET_SRCS) | $(BUILD)
+	$(CC) $(CFLAGS) $(INC) $< $(BUILD)/liblux.a $(SRR_NET_SRCS) -lm -o $@
+
+$(BUILD)/sid_dsp.o: sid-emu/sid_dsp.c sid-emu/sid_dsp.h | $(BUILD)
+	$(CC) $(CFLAGS) -Isid-emu -c $< -o $@
+
+$(BUILD)/sid_audio.o: sid-emu/sid_audio.c sid-emu/sid_audio.h sid-emu/sid_dsp.h | $(BUILD)
+	$(CC) $(CFLAGS) -Isid-emu -Ivendor/miniaudio -c $< -o $@
+
+$(BUILD)/miniaudio.o: sid-emu/miniaudio_impl.c vendor/miniaudio/miniaudio.h | $(BUILD)
+	$(CC) -std=c99 -O2 -Ivendor/miniaudio -c $< -o $@
+
+$(BUILD)/sid_emu: sid-emu/sid_emu.c $(EMU_OBJS) $(SRR_EMU_SRCS) | $(BUILD)
+	$(CC) $(CFLAGS) $(INC) -Isid-emu $< $(EMU_OBJS) $(SRR_EMU_SRCS) -lpthread -lm -ldl -o $@
+
+$(BUILD)/test_lux_core: tests/test_lux_core.c $(BUILD)/lux_core.o | $(BUILD)
+	$(CC) $(CFLAGS) $(INC) $< $(BUILD)/lux_core.o -o $@
+
+test: $(BUILD)/test_lux_core $(BUILD)/sid_console $(BUILD)/sid_emu
+	./$(BUILD)/test_lux_core
+	./$(BUILD)/sid_console --check
+	./$(BUILD)/sid_emu --check
+
+sid-emu: $(BUILD)/sid_emu
+	./$(BUILD)/sid_emu $(SID_CLOCK)
+
+sid-emu-pal: $(BUILD)/sid_emu
+	./$(BUILD)/sid_emu
+
+sid-emu-stdout: $(BUILD)/sid_emu
+	./$(BUILD)/sid_emu --stdout
+
+sid-p1: $(BUILD)/sid_emu
+	./$(BUILD)/sid_emu $(SID_CLOCK) --uart $(UART) --baud $(BAUD)
+
+console: $(BUILD)/sid_console
+	./$(BUILD)/sid_console
+
+demo: all
+	elixir sinks/web/lux_relay.exs
+
+sync-srr:
+	./scripts/sync_srr.sh $(SRR_DIR)
+
+clean-stale:
+	-pkill -f "build/sid_console" 2>/dev/null || true
+	-pkill -f "build/sid_emu" 2>/dev/null || true
+	-pkill -f "sinks/web/lux_relay.exs" 2>/dev/null || true
+
+clean:
+	rm -rf $(BUILD)
