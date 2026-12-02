@@ -55,25 +55,24 @@ When an inward pointer event arrives at `(x, y)`, `lux_route_input()` walks `reg
 This enables **transparent filter regions** (sensitive, non-opaque overlays) for global hotkeys, gesture recognizers, event logging, or virtual keyboards without coupling them to underlying widgets.
 
 ```mermaid
-flowchart TB
-    subgraph Inward["Inward Photon (12B LUX_DIR_INPUT, Front -> Back)"]
+flowchart LR
+    Sink["Stateless Display Sink (Canvas / SDL2 / OLED)"]
+
+    subgraph Space["Spatial Event & Draw Space (lux_region_t[])"]
         direction TB
-        IN["Pointer / Key Photon (x, y, code)"] --> F1["Overlay / Filter Region (SENSITIVE)"]
-        F1 -->|"LUX_EVT_PASS (0)"| W1["Control Region (SENSITIVE)"]
-        F1 -->|"LUX_EVT_CONSUMED (1)"| DONE_IN["Stop Traversal"]
-        W1 -->|"Hit + CONSUMED"| STATE["Mutate State & Set LUX_REG_DIRTY"]
-        W1 -->|"Miss / PASS"| OPQ["Panel Region (OPAQUE)"]
-        OPQ -->|"Blocks Bleed-Through"| DONE_IN
+        R3["Front: Overlay / Filter (SENSITIVE, PASS)"]
+        R2["Mid: Control / Slider (SENSITIVE, CONSUMED)"]
+        R1["Back: Panel / Background (OPAQUE)"]
+        R3 -->|"PASS (0)"| R2
+        R2 -->|"Miss"| R1
     end
 
-    subgraph Outward["Outward Draw Stream (14B Batch Hdr + Opcodes, Back -> Front)"]
-        direction TB
-        STATE --> FLOW{"lux_flow_t: in_flight == 0?"}
-        FLOW -->|"Yes"| BATCH["Emit Clipped Dirty Batches (LUX_DIR_DRAW)"]
-        FLOW -->|"No (Coalesce)"| STATE
-        BATCH -->|"Final Batch: LUX_DRAW_FLUSH"| SINK["Stateless Sink Paints & Replies LUX_IN_ACK"]
-        SINK -->|"Clears in_flight = 0"| FLOW
-    end
+    State["Engine State & Dirty Flags"]
+
+    Sink -->|"1. Inward 12B Photon (0x49 'I': Click / Key / Expose / Ack)"| R3
+    R2 -->|"2. Hit + CONSUMED (1)"| State
+    State -->|"3. Mark LUX_REG_DIRTY"| Space
+    Space -->|"4. Outward Clipped Batches (0x50 'P': 14B Hdr + Opcodes + FLUSH)"| Sink
 ```
 
 ---

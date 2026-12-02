@@ -52,7 +52,9 @@ lux/
 ├── Makefile                        # Builds liblux.a, test_lux_core, sid_console, sid_emu, and runs demo
 ├── README.md                       # Project overview and quick start
 ├── docs/
-│   └── ARCHITECTURE.md             # Spatial event model, wire protocol, and flow-control spec
+│   ├── ARCHITECTURE.md             # Spatial event model, wire protocol, and evolution diagrams
+│   ├── COMPARISON.md               # Honest comparison vs. LVGL, ImGui, LiveView, VNC, and Photon
+│   └── assets/lux-logo.svg         # Geometric project logo
 ├── include/lux/
 │   ├── lux.h                       # Alignment-safe wire codecs, region table, router, writer, flow state
 │   └── lux_srr.h                   # Transport adapter binding lux_bus_t to srr
