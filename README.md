@@ -6,7 +6,7 @@
 
 **Lightweight UI eXchange** — a zero-allocation spatial event router and binary draw-stream protocol inspired by QNX Photon microGUI, layered cleanly on top of [`srr`](https://github.com/octetta/srr).
 
-`lux` decouples application and firmware control logic from display hardware. An engine defines a flat, static table of spatial **Regions** and emits clipped vector/bitmap draw commands only when a region's state changes. Any display sink—an HTML5 `<canvas>` over a WebSocket relay, a native SDL2 window, or an SPI OLED/TFT panel—renders those draw batches and sends fixed 12-byte input photons back up the bus.
+`lux` decouples application and firmware control logic from display hardware. An engine defines a flat, static table of spatial **Regions** and emits clipped vector/bitmap draw commands only when a region's state changes. Any display sink—an HTML5 `<canvas>` over a WebSocket relay, a native raylib/framebuffer window, or an SPI OLED/TFT panel—renders those draw batches and sends fixed 12-byte input photons back up the bus.
 
 ---
 
@@ -21,6 +21,11 @@ Modeled on QNX Photon's microkernel event space, `lux` reduces the entire UI bou
 2. **Outward (`Engine -> Display Sink`, `0x50` `'P'`):** 14-byte clipped region batch headers followed by tightly packed draw opcodes (`0x01`–`0x0B`).
 
 Dragging a slider or toggling a voice parameter updates only the dirty region in ~27 bytes—sustaining 60 FPS interaction over a 115200-baud UART link, UDP socket, or WebSocket bridge.
+
+### When *not* to use `lux`
+- You need rich typography, CSS layout, scrolling documents, or general desktop/web app widgets (use HTML/LiveView, Qt, or Dear ImGui instead).
+- Your UI already runs on the same CPU/GPU as a local framebuffer with plenty of RAM (use LVGL or immediate-mode rendering directly).
+- `lux` is built for **instrument panels, hardware control surfaces, and remote mirrors over constrained links**. See [docs/COMPARISON.md](docs/COMPARISON.md) and [docs/WRITING_A_SINK.md](docs/WRITING_A_SINK.md).
 
 ---
 
@@ -54,7 +59,8 @@ lux/
 ├── docs/
 │   ├── ARCHITECTURE.md             # Spatial event model, wire protocol, and evolution diagrams
 │   ├── COMPARISON.md               # Honest comparison vs. LVGL, ImGui, LiveView, Scenic, Tcl/Tk, Win32
-│   ├── METRICS.md                  # Measured LOC, API surface, and wire bandwidth (lux v0.1.0 + srr)
+│   ├── METRICS.md                  # Measured LOC, API surface, and wire bandwidth (lux v0.1.1 + srr v0.1.2)
+│   ├── WRITING_A_SINK.md           # Wire format reference & minimal C/Canvas sink guide
 │   └── assets/lux-logo.svg         # Geometric project logo
 ├── include/lux/
 │   ├── lux.h                       # Alignment-safe wire codecs, region table, router, writer, flow state
@@ -63,6 +69,10 @@ lux/
 │   ├── lux_core.c                  # C99 implementation of codecs, filter routing, and opcode writer
 │   └── lux_srr.c                   # srr transport vtable glue
 ├── examples/
+│   ├── common/
+│   │   └── sid_client.h            # Shared SID frequency, diff-pulse, and IDENTIFY helpers
+│   ├── hello_meter/
+│   │   └── hello_meter.c           # Minimal non-SID example (4 sliders + average meter)
 │   ├── sid_console/
 │   │   └── sid_console.c           # 3-voice SID + Filter + $D400-$D418 Hex Matrix + Scope + Keyboard (640x360)
 │   └── sid_tui/

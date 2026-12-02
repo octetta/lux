@@ -40,7 +40,7 @@ help:
 	@echo "  2. make gui          # Elixir OTP relay + Web GUI -> http://localhost:4000"
 	@echo "  3. make tui          # Simultaneous 80x24 ANSI TUI (optional)"
 
-all: $(BUILD)/liblux.a $(BUILD)/sid_console $(BUILD)/sid_tui $(BUILD)/sid_emu
+all: $(BUILD)/liblux.a $(BUILD)/hello_meter $(BUILD)/sid_console $(BUILD)/sid_tui $(BUILD)/sid_emu
 
 version:
 	@echo "lux v$(VERSION)"
@@ -56,6 +56,9 @@ $(BUILD)/lux_srr.o: src/lux_srr.c | $(BUILD)
 
 $(BUILD)/liblux.a: $(LIB_OBJS)
 	$(AR) rcs $@ $^
+
+$(BUILD)/hello_meter: examples/hello_meter/hello_meter.c $(BUILD)/liblux.a $(SRR_NET_SRCS) | $(BUILD)
+	$(CC) $(CFLAGS) $(DEPFLAGS) $(INC) $< $(BUILD)/liblux.a $(SRR_NET_SRCS) -o $@
 
 $(BUILD)/sid_console: examples/sid_console/sid_console.c $(BUILD)/liblux.a $(SRR_NET_SRCS) | $(BUILD)
 	$(CC) $(CFLAGS) $(DEPFLAGS) $(INC) $< $(BUILD)/liblux.a $(SRR_NET_SRCS) -lm -o $@
@@ -78,8 +81,9 @@ $(BUILD)/sid_emu: sid-emu/sid_emu.c $(EMU_OBJS) $(SRR_EMU_SRCS) | $(BUILD)
 $(BUILD)/test_lux_core: tests/test_lux_core.c $(BUILD)/lux_core.o $(BUILD)/lux_srr.o | $(BUILD)
 	$(CC) $(CFLAGS) $(DEPFLAGS) $(INC) $< $(BUILD)/lux_core.o $(BUILD)/lux_srr.o -o $@
 
-test: $(BUILD)/test_lux_core $(BUILD)/sid_console $(BUILD)/sid_tui $(BUILD)/sid_emu
+test: $(BUILD)/test_lux_core $(BUILD)/hello_meter $(BUILD)/sid_console $(BUILD)/sid_tui $(BUILD)/sid_emu
 	./$(BUILD)/test_lux_core
+	./$(BUILD)/hello_meter --check
 	./$(BUILD)/sid_console --check
 	./$(BUILD)/sid_tui --check
 	./$(BUILD)/sid_emu --check
