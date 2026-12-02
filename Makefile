@@ -1,5 +1,6 @@
 CC        ?= cc
 CFLAGS    ?= -std=c99 -O2 -Wall -Wextra -Wpedantic
+DEPFLAGS   = -MMD -MP
 INC        = -Iinclude -Ivendor/srr/include -Ivendor/srr/include/srr -Ivendor/miniaudio
 BUILD      = build
 VERSION   := $(shell cat VERSION)
@@ -14,12 +15,14 @@ SRR_EMU_SRCS = $(SRR_NET_SRCS) vendor/srr/src/srr_serial.c
 EMU_OBJS     = $(BUILD)/sid_dsp.o $(BUILD)/sid_audio.o $(BUILD)/miniaudio.o
 
 .DEFAULT_GOAL := help
-.PHONY: help all version test gui demo tui console sid-emu sid-emu-pal sid-emu-stdout sid-p1 sync-srr clean-stale clean
+.PHONY: help all version test test-e2e test-elixir gui demo tui console sid-emu sid-emu-pal sid-emu-stdout sid-p1 sync-srr clean-stale clean
 
 help:
 	@echo "lux v$(VERSION) targets:"
 	@echo "  make all             Build liblux.a, sid_console, sid_tui, and sid_emu"
 	@echo "  make test            Run unit tests and --check self-tests"
+	@echo "  make test-e2e        Run Python srr_udp end-to-end test (sid_console <-> sid_emu)"
+	@echo "  make test-elixir     Run Elixir Srr.Wire binary codec self-check"
 	@echo "  make sid-emu         Start 6-chip miniaudio SID emulator (NTSC, UDP :8888)"
 	@echo "  make sid-emu-pal     Start 6-chip miniaudio SID emulator (PAL, UDP :8888)"
 	@echo "  make sid-emu-stdout  Run sid_emu headless and print register dumps"
@@ -45,41 +48,47 @@ version:
 $(BUILD):
 	mkdir -p $(BUILD)
 
-$(BUILD)/lux_core.o: src/lux_core.c include/lux/lux.h | $(BUILD)
-	$(CC) $(CFLAGS) $(INC) -c $< -o $@
+$(BUILD)/lux_core.o: src/lux_core.c | $(BUILD)
+	$(CC) $(CFLAGS) $(DEPFLAGS) $(INC) -c $< -o $@
 
-$(BUILD)/lux_srr.o: src/lux_srr.c include/lux/lux.h include/lux/lux_srr.h | $(BUILD)
-	$(CC) $(CFLAGS) $(INC) -c $< -o $@
+$(BUILD)/lux_srr.o: src/lux_srr.c | $(BUILD)
+	$(CC) $(CFLAGS) $(DEPFLAGS) $(INC) -c $< -o $@
 
 $(BUILD)/liblux.a: $(LIB_OBJS)
 	$(AR) rcs $@ $^
 
 $(BUILD)/sid_console: examples/sid_console/sid_console.c $(BUILD)/liblux.a $(SRR_NET_SRCS) | $(BUILD)
-	$(CC) $(CFLAGS) $(INC) $< $(BUILD)/liblux.a $(SRR_NET_SRCS) -lm -o $@
+	$(CC) $(CFLAGS) $(DEPFLAGS) $(INC) $< $(BUILD)/liblux.a $(SRR_NET_SRCS) -lm -o $@
 
 $(BUILD)/sid_tui: examples/sid_tui/sid_tui.c $(BUILD)/liblux.a $(SRR_NET_SRCS) | $(BUILD)
-	$(CC) $(CFLAGS) $(INC) $< $(BUILD)/liblux.a $(SRR_NET_SRCS) -lm -o $@
+	$(CC) $(CFLAGS) $(DEPFLAGS) $(INC) $< $(BUILD)/liblux.a $(SRR_NET_SRCS) -lm -o $@
 
-$(BUILD)/sid_dsp.o: sid-emu/sid_dsp.c sid-emu/sid_dsp.h | $(BUILD)
-	$(CC) $(CFLAGS) -Isid-emu -c $< -o $@
+$(BUILD)/sid_dsp.o: sid-emu/sid_dsp.c | $(BUILD)
+	$(CC) $(CFLAGS) $(DEPFLAGS) -Isid-emu -c $< -o $@
 
-$(BUILD)/sid_audio.o: sid-emu/sid_audio.c sid-emu/sid_audio.h sid-emu/sid_dsp.h | $(BUILD)
-	$(CC) $(CFLAGS) -Isid-emu -Ivendor/miniaudio -c $< -o $@
+$(BUILD)/sid_audio.o: sid-emu/sid_audio.c | $(BUILD)
+	$(CC) $(CFLAGS) $(DEPFLAGS) -Isid-emu -Ivendor/miniaudio -c $< -o $@
 
-$(BUILD)/miniaudio.o: sid-emu/miniaudio_impl.c vendor/miniaudio/miniaudio.h | $(BUILD)
-	$(CC) -std=c99 -O2 -Ivendor/miniaudio -c $< -o $@
+$(BUILD)/miniaudio.o: sid-emu/miniaudio_impl.c | $(BUILD)
+	$(CC) -std=c99 -O2 $(DEPFLAGS) -Ivendor/miniaudio -c $< -o $@
 
 $(BUILD)/sid_emu: sid-emu/sid_emu.c $(EMU_OBJS) $(SRR_EMU_SRCS) | $(BUILD)
-	$(CC) $(CFLAGS) $(INC) -Isid-emu $< $(EMU_OBJS) $(SRR_EMU_SRCS) -lpthread -lm -ldl -o $@
+	$(CC) $(CFLAGS) $(DEPFLAGS) $(INC) -Isid-emu $< $(EMU_OBJS) $(SRR_EMU_SRCS) -lpthread -lm -ldl -o $@
 
-$(BUILD)/test_lux_core: tests/test_lux_core.c $(BUILD)/lux_core.o | $(BUILD)
-	$(CC) $(CFLAGS) $(INC) $< $(BUILD)/lux_core.o -o $@
+$(BUILD)/test_lux_core: tests/test_lux_core.c $(BUILD)/lux_core.o $(BUILD)/lux_srr.o | $(BUILD)
+	$(CC) $(CFLAGS) $(DEPFLAGS) $(INC) $< $(BUILD)/lux_core.o $(BUILD)/lux_srr.o -o $@
 
 test: $(BUILD)/test_lux_core $(BUILD)/sid_console $(BUILD)/sid_tui $(BUILD)/sid_emu
 	./$(BUILD)/test_lux_core
 	./$(BUILD)/sid_console --check
 	./$(BUILD)/sid_tui --check
 	./$(BUILD)/sid_emu --check
+
+test-e2e: $(BUILD)/sid_console $(BUILD)/sid_emu
+	python3 tests/test_e2e.py
+
+test-elixir:
+	elixir sinks/web/lux_relay.exs --check
 
 sid-emu: $(BUILD)/sid_emu
 	./$(BUILD)/sid_emu $(SID_CLOCK)
@@ -114,3 +123,5 @@ clean-stale:
 
 clean:
 	rm -rf $(BUILD)
+
+-include $(wildcard $(BUILD)/*.d)

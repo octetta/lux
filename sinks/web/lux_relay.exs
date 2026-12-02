@@ -8,11 +8,6 @@
 # Usage:
 #   elixir sinks/web/lux_relay.exs
 
-Mix.install([
-  {:bandit, "~> 1.5"},
-  {:websock_adapter, "~> 0.5"}
-])
-
 defmodule Srr.Wire do
   @moduledoc "Elixir binary codec for SRR UDP datagrams ([32B LE Header][Payload][2B LE CRC-16-CCITT])."
   import Bitwise
@@ -70,6 +65,23 @@ defmodule Srr.Wire do
 
   def decode(_), do: {:error, :malformed}
 end
+
+if "--check" in System.argv() do
+  0x29B1 = Srr.Wire.crc16("123456789")
+  sample = <<0x49, 6, 0::80>>
+  pkt = Srr.Wire.encode_pulse(0x0060, 0x0001, sample)
+  {:ok, %{service_id: 0x0060, op_id: 0x0001, payload: ^sample}} = Srr.Wire.decode(pkt)
+  bad = binary_part(pkt, 0, byte_size(pkt) - 1) <> <<0xFF>>
+  {:error, :bad_crc} = Srr.Wire.decode(bad)
+  {:error, :malformed} = Srr.Wire.decode(<<1, 2, 3>>)
+  IO.puts("lux_relay Srr.Wire self-check OK")
+  System.halt(0)
+end
+
+Mix.install([
+  {:bandit, "~> 1.5"},
+  {:websock_adapter, "~> 0.5"}
+])
 
 defmodule Lux.BusBridge do
   use GenServer

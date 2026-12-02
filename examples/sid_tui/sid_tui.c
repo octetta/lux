@@ -9,8 +9,7 @@
 
 #define _POSIX_C_SOURCE 200809L
 #include "lux/lux.h"
-#include "srr/srr_sid.h"
-#include "srr/srr_udp.h"
+#include "../common/sid_client.h"
 
 #include <math.h>
 #include <poll.h>
@@ -79,14 +78,6 @@ static const rgb_t PAL[16] = {
     {0x06,0xd6,0xa0}, {0x11,0x8a,0xb2}, {0xef,0x47,0x6f}, {0x07,0x3b,0x4c}
 };
 
-/* NTSC C-3..B-4 16-bit SID frequency table */
-static const uint16_t SID_NOTES[24] = {
-    0x1125, 0x122A, 0x133F, 0x1464, 0x159A, 0x16E3,
-    0x183F, 0x19B1, 0x1B38, 0x1CD6, 0x1E8D, 0x205E,
-    0x224B, 0x2455, 0x267E, 0x28C8, 0x2B34, 0x2DC6,
-    0x307F, 0x3361, 0x366F, 0x39AC, 0x3D1A, 0x40BC
-};
-
 typedef struct {
     char    ch[8];
     uint8_t fg;
@@ -97,7 +88,9 @@ static cell_t cur_buf[TUI_H][TUI_W];
 static cell_t prev_buf[TUI_H][TUI_W];
 
 static uint8_t  sid_regs[25];
+static uint8_t  prev_regs[25];
 static uint8_t  last_pulsed_regs[25];
+static uint8_t  remote_active[SRR_SID_MAX_CHIPS];
 static uint8_t  active_chip = 0;
 static uint8_t  kbd_voice_mask = 0x01;
 static int8_t   kbd_octave = 0;
@@ -417,10 +410,13 @@ static void render_tui_frame(void) {
         for (int col = 0; col < 7; col++) {
             int reg = row * 7 + col;
             if (reg >= 25) break;
+            int changed = (sid_regs[reg] != prev_regs[reg]);
             snprintf(buf, sizeof(buf), "%02X", sid_regs[reg]);
-            put_str(61 + col * 2 + (col > 0 ? col / 2 : 0), 12 + row, buf, 10, 0);
+            put_str(61 + col * 2 + (col > 0 ? col / 2 : 0), 12 + row, buf,
+                    changed ? 0 : 10, changed ? 2 : 0);
         }
     }
+    memcpy(prev_regs, sid_regs, 25);
 
     /* Bottom keyboard + octave */
     fill_box(1, 17, 4, 2, 10, 5);
@@ -475,15 +471,8 @@ static void flush_tui_ansi(void) {
 }
 
 static uint16_t note_freq_for_voice(int8_t semi, int v) {
-    static const int8_t ARP[3] = {0, 4, 7};
-    double f = (double)SID_NOTES[semi];
-    if (kbd_octave > 0) f *= (double)(1u << kbd_octave);
-    else if (kbd_octave < 0) f /= (double)(1u << (-kbd_octave));
-    int cents = (int)voice_semi[v] * 100 + (int)voice_cent[v] + (arp_enabled ? ARP[arp_step % 3] * 100 : 0);
-    if (cents != 0) f *= pow(2.0, (double)cents / 1200.0);
-    if (f < 1.0) f = 1.0;
-    if (f > 65535.0) f = 65535.0;
-    return (uint16_t)(f + 0.5);
+    return sid_client_note_freq(semi, kbd_octave, voice_semi[v], voice_cent[v],
+                                arp_enabled, arp_step);
 }
 
 static void trigger_note(int8_t semi) {
@@ -508,50 +497,36 @@ static void trigger_note(int8_t semi) {
 }
 
 static void pulse_sid_if_changed(void) {
-    if (!sid_ep) return;
-    uint8_t pairs[8];
-    size_t n = 0;
-    for (uint8_t i = 0; i < SRR_SID_NUM_REGS; i++) {
-        if (sid_regs[i] != last_pulsed_regs[i]) {
-            if (n < 4) { pairs[n * 2] = i; pairs[n * 2 + 1] = sid_regs[i]; }
-            n++;
-        }
+    if (sid_client_pulse_diff(sid_ep, active_chip, sid_regs, last_pulsed_regs)) {
+        remote_active[active_chip] = 1;
     }
-    if (n == 0) return;
-    uint16_t svc = SRR_SVC_SID_CHIP(active_chip);
-    if (n == 1) srr_udp_pulse(sid_ep, svc, SRR_SID_OP_WRITE_REG, pairs, 2);
-    else if (n <= 4) srr_udp_pulse(sid_ep, svc, SRR_SID_OP_WRITE_BATCH, pairs, n * 2);
-    else srr_udp_pulse(sid_ep, svc, SRR_SID_OP_WRITE_DUMP, sid_regs, SRR_SID_NUM_REGS);
-    memcpy(last_pulsed_regs, sid_regs, SRR_SID_NUM_REGS);
 }
 
-static void sync_from_remote(void) {
-    if (!sid_ep) return;
-    uint8_t info[8];
+static int sync_from_remote(void) {
+    if (!sid_ep) return 0;
+    uint8_t prev_b = sid_backend, prev_c = sid_chips, prev_v = sid_voices;
+    int changed = 0;
     size_t rlen = 0;
-    int rc = srr_udp_request(sid_ep, SRR_SVC_SID_CHIP(0), 0x0014u, NULL, 0, info, sizeof(info), &rlen, 15);
-    if (rc == 0 && rlen >= 4) {
-        sid_backend = (info[0] == 0) ? 3u : info[0];
-        sid_chips = info[1];
-        sid_voices = info[2];
-    } else if (rc == -3) {
-        sid_backend = 2u; sid_chips = 6u; sid_voices = 3u;
-    } else {
-        sid_backend = 0u; sid_chips = 0u; sid_voices = 0u;
-        return;
+    int rc = sid_client_query_backend(sid_ep, &sid_backend, &sid_chips, &sid_voices);
+    if (sid_backend != prev_b || sid_chips != prev_c || sid_voices != prev_v) {
+        changed = 1;
     }
+    if (rc != 0) return changed;
 
     uint8_t rx[SRR_SID_NUM_REGS];
     if (srr_udp_request(sid_ep, SRR_SVC_SID_CHIP(active_chip), SRR_SID_OP_READ_REGS,
                         NULL, 0, rx, sizeof(rx), &rlen, 20) == 0 && rlen >= SRR_SID_NUM_REGS) {
         int any = 0;
         for (size_t i = 0; i < SRR_SID_NUM_REGS; i++) if (rx[i]) { any = 1; break; }
-        if (any) {
+        if ((any || remote_active[active_chip]) && memcmp(rx, sid_regs, SRR_SID_NUM_REGS) != 0) {
             memcpy(sid_regs, rx, SRR_SID_NUM_REGS);
             memcpy(last_pulsed_regs, rx, SRR_SID_NUM_REGS);
             sync_from_regs();
+            changed = 1;
         }
+        remote_active[active_chip] = (uint8_t)any;
     }
+    return changed;
 }
 
 static int on_tui_input(lux_region_t *hit, const lux_input_t *in, void *user) {
@@ -648,6 +623,51 @@ static int on_tui_input(lux_region_t *hit, const lux_input_t *in, void *user) {
     return LUX_EVT_PASS;
 }
 
+static void nudge_tui_slider(lux_region_t *h, int dir) {
+    if (!h || dir == 0) return;
+    if (h->kind == TK_HBAR || h->kind == TK_VBAR) {
+        if (h->tag_b == 0xF0 || h->tag_b == 0x0F) {
+            int nib = (h->tag_b == 0xF0) ? ((sid_regs[h->tag_a] >> 4) & 0x0F)
+                                         : (sid_regs[h->tag_a] & 0x0F);
+            nib += dir;
+            if (nib < 0) nib = 0;
+            if (nib > 15) nib = 15;
+            if (h->tag_b == 0xF0) {
+                sid_regs[h->tag_a] = (uint8_t)((sid_regs[h->tag_a] & 0x0Fu) | (nib << 4));
+            } else {
+                sid_regs[h->tag_a] = (uint8_t)((sid_regs[h->tag_a] & 0xF0u) | nib);
+            }
+            h->value = (uint16_t)(nib * 4369u);
+        } else {
+            int val = (int)sid_regs[h->tag_a] + dir * 4;
+            if (val < 0) val = 0;
+            if (val > 255) val = 255;
+            sid_regs[h->tag_a] = (uint8_t)val;
+            h->value = (uint16_t)(val * 257u);
+        }
+    } else if (h->kind == TK_SEMI || h->kind == TK_CENT) {
+        int v = h->tag_a;
+        if (h->kind == TK_SEMI) {
+            int s = (int)voice_semi[v] + dir;
+            if (s < -12) s = -12;
+            if (s > 12) s = 12;
+            voice_semi[v] = (int8_t)s;
+            h->value = (uint16_t)(32768 + (s * 32767) / 12);
+        } else {
+            int c = (int)voice_cent[v] + dir * 5;
+            if (c < -100) c = -100;
+            if (c > 100) c = 100;
+            voice_cent[v] = (int8_t)c;
+            h->value = (uint16_t)(32768 + (c * 32767) / 100);
+        }
+        if (active_note >= 0 && (kbd_voice_mask & (1u << v))) {
+            uint16_t f = note_freq_for_voice(active_note, v);
+            sid_regs[v * 7 + 0] = (uint8_t)(f & 0xFFu);
+            sid_regs[v * 7 + 1] = (uint8_t)(f >> 8);
+        }
+    }
+}
+
 static int8_t key_to_semi(int ch) {
     switch (ch) {
         case 'z': case 'Z': return 0;  case 's': case 'S': return 1;  case 'x': case 'X': return 2;
@@ -678,6 +698,7 @@ int main(int argc, char **argv) {
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--check") == 0) {
             init_default_regs();
+            memcpy(prev_regs, sid_regs, 25);
             lux_input_t click = { LUX_DIR_INPUT, LUX_IN_POINTER_DOWN, 0, 23, 0, 1, 0 }; /* TID_ARP */
             lux_route_input(regions, REGION_COUNT, &click, on_tui_input, NULL);
             render_tui_frame();
@@ -696,6 +717,7 @@ int main(int argc, char **argv) {
     srr_udp_default_config(&scfg);
     sid_ep = srr_udp_client_create("127.0.0.1", sid_port, &scfg);
     sync_from_remote();
+    memcpy(prev_regs, sid_regs, 25);
 
     if (term_init() != 0) {
         fprintf(stderr, "sid_tui: requires an interactive TTY\n");
@@ -705,15 +727,20 @@ int main(int argc, char **argv) {
 
     int sync_ticks = 0;
     int key_hold_ticks = 0;
+    int frame_dirty = 1;
     char inbuf[128];
 
     while (g_running) {
-        render_tui_frame();
-        flush_tui_ansi();
+        if (frame_dirty) {
+            render_tui_frame();
+            flush_tui_ansi();
+            frame_dirty = 0;
+        }
 
         struct pollfd pfd = { .fd = STDIN_FILENO, .events = POLLIN, .revents = 0 };
         int rc = poll(&pfd, 1, 33);
         if (rc > 0 && (pfd.revents & POLLIN)) {
+            frame_dirty = 1;
             ssize_t n = read(STDIN_FILENO, inbuf, sizeof(inbuf));
             for (ssize_t i = 0; i < n; ) {
                 if (inbuf[i] == '\x1b') {
@@ -723,27 +750,55 @@ int main(int argc, char **argv) {
                         int consumed = 0;
                         if (sscanf(inbuf + i + 3, "%d;%d;%d%c%n", &btn, &mx, &my, &kind, &consumed) == 4 &&
                             (kind == 'M' || kind == 'm')) {
-                            uint8_t ev_type = (kind == 'm') ? LUX_IN_POINTER_UP
-                                            : (btn & 32) ? LUX_IN_POINTER_MOVE : LUX_IN_POINTER_DOWN;
-                            lux_input_t ev = { LUX_DIR_INPUT, ev_type, 0, (int16_t)(mx - 1), (int16_t)(my - 1), 1, 0 };
-                            if (ev_type == LUX_IN_POINTER_UP) {
-                                grab_id = 0;
-                                if (active_note >= 0) trigger_note(-1);
-                            } else if (ev_type == LUX_IN_POINTER_MOVE && grab_id != 0) {
-                                lux_region_t *g = find_region(grab_id);
-                                if (g) on_tui_input(g, &ev, NULL);
-                            } else {
-                                lux_region_t *h = lux_hit_test(regions, REGION_COUNT, ev.x, ev.y);
-                                if (ev_type == LUX_IN_POINTER_DOWN && h &&
-                                    (h->kind == TK_HBAR || h->kind == TK_VBAR || h->kind == TK_SEMI || h->kind == TK_CENT)) {
-                                    grab_id = h->id;
+                            if (kind == 'M' && (btn & 64)) {
+                                int dir = ((btn & 3) == 0) ? 1 : ((btn & 3) == 1) ? -1 : 0;
+                                if (dir != 0) {
+                                    nudge_tui_slider(lux_hit_test(regions, REGION_COUNT,
+                                                                  (int16_t)(mx - 1), (int16_t)(my - 1)),
+                                                     dir);
                                 }
-                                lux_route_input(regions, REGION_COUNT, &ev, on_tui_input, NULL);
+                            } else {
+                                uint8_t ev_type = (kind == 'm') ? LUX_IN_POINTER_UP
+                                                : (btn & 32) ? LUX_IN_POINTER_MOVE : LUX_IN_POINTER_DOWN;
+                                lux_input_t ev = { LUX_DIR_INPUT, ev_type, 0, (int16_t)(mx - 1), (int16_t)(my - 1), 1, 0 };
+                                if (ev_type == LUX_IN_POINTER_UP) {
+                                    grab_id = 0;
+                                    if (active_note >= 0) trigger_note(-1);
+                                } else if (ev_type == LUX_IN_POINTER_MOVE && grab_id != 0) {
+                                    lux_region_t *g = find_region(grab_id);
+                                    if (g) on_tui_input(g, &ev, NULL);
+                                } else {
+                                    lux_region_t *h = lux_hit_test(regions, REGION_COUNT, ev.x, ev.y);
+                                    if (ev_type == LUX_IN_POINTER_DOWN && h &&
+                                        (h->kind == TK_HBAR || h->kind == TK_VBAR || h->kind == TK_SEMI || h->kind == TK_CENT)) {
+                                        grab_id = h->id;
+                                    }
+                                    lux_route_input(regions, REGION_COUNT, &ev, on_tui_input, NULL);
+                                }
                             }
                             pulse_sid_if_changed();
                             i += 3 + consumed;
                             continue;
                         }
+                    }
+                    if (i + 1 < n && inbuf[i + 1] == '[') {
+                        /* Skip CSI sequence (arrows, Home/End, F-keys, etc.) */
+                        i += 2;
+                        while (i < n && ((unsigned char)inbuf[i] < 0x40 || (unsigned char)inbuf[i] > 0x7E)) {
+                            i++;
+                        }
+                        if (i < n) i++;
+                        continue;
+                    }
+                    if (i + 2 < n && inbuf[i + 1] == 'O') {
+                        /* Skip SS3 sequence (application-mode arrows, F1-F4) */
+                        i += 3;
+                        continue;
+                    }
+                    if (i + 1 < n) {
+                        /* Skip Alt+key sequence */
+                        i += 2;
+                        continue;
                     }
                     g_running = 0; /* Bare Esc quits */
                     break;
@@ -769,9 +824,11 @@ int main(int argc, char **argv) {
             if (key_hold_ticks > 0 && --key_hold_ticks == 0 && active_note >= 0) {
                 trigger_note(-1);
                 pulse_sid_if_changed();
+                frame_dirty = 1;
             }
             if (active_note >= 0) {
                 scope_phase = (uint16_t)((scope_phase + 19u) & 0xFFu);
+                frame_dirty = 1;
                 if (arp_enabled) {
                     arp_step = (uint8_t)((arp_step + 1u) % 3u);
                     for (int v = 0; v < 3; v++) {
@@ -785,7 +842,9 @@ int main(int argc, char **argv) {
                 }
             } else if (++sync_ticks >= 15) {
                 sync_ticks = 0;
-                sync_from_remote();
+                if (sync_from_remote()) {
+                    frame_dirty = 1;
+                }
             }
         }
     }

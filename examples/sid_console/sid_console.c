@@ -1,8 +1,7 @@
 #define _POSIX_C_SOURCE 200809L
 #include "lux/lux.h"
 #include "lux/lux_srr.h"
-#include "srr/srr_sid.h"
-#include "srr/srr_udp.h"
+#include "../common/sid_client.h"
 #include <math.h>
 #include <poll.h>
 #include <stdio.h>
@@ -117,18 +116,11 @@ static const sid_preset_t PRESETS[] = {
     }
 };
 
-/* NTSC C-3 .. B-4 16-bit SID frequency table (24 semitones) */
-static const uint16_t SID_NOTES[24] = {
-    0x1125, 0x122A, 0x133F, 0x1464, 0x159A, 0x16E3,
-    0x183F, 0x19B1, 0x1B38, 0x1CD6, 0x1E8D, 0x205E,
-    0x224B, 0x2455, 0x267E, 0x28C8, 0x2B34, 0x2DC6,
-    0x307F, 0x3361, 0x366F, 0x39AC, 0x3D1A, 0x40BC
-};
-
 static uint8_t  sid_regs[25];
 static uint8_t  chip_regs[SRR_SID_MAX_CHIPS][25];
 static uint8_t  prev_regs[25];
 static uint8_t  last_pulsed_regs[25];
+static uint8_t  remote_active[SRR_SID_MAX_CHIPS];
 static uint8_t  active_chip = 0;
 static srr_udp_endpoint_t *sid_ep = NULL;
 static uint8_t  preset_idx = 0;
@@ -216,6 +208,7 @@ static void mark_dirty(uint16_t id) {
 static void sync_regions_from_regs(void) {
     for (size_t i = 0; i < REGION_COUNT; i++) {
         lux_region_t *r = &regions[i];
+        uint16_t prev = r->value;
         uint8_t reg = r->tag_a;
         if (r->kind == KIND_BUTTON && reg < 25) {
             r->value = (sid_regs[reg] & r->tag_b) ? 1u : 0u;
@@ -230,9 +223,17 @@ static void sync_regions_from_regs(void) {
         } else if (r->kind == KIND_VBAR && reg < 25) {
             uint8_t nib = (r->tag_b == 0xF0) ? ((sid_regs[reg] >> 4) & 0x0F) : (sid_regs[reg] & 0x0F);
             r->value = (uint16_t)(nib * 4369u);
+        } else if (r->kind == KIND_ADSR && reg < 3) {
+            uint8_t base = (uint8_t)(reg * 7u);
+            r->value = (uint16_t)(((uint16_t)sid_regs[base + 5] << 8) | sid_regs[base + 6]);
+        } else if (r->kind == KIND_CHIP_SEL) {
+            r->value = active_chip;
         } else if (r->kind == KIND_KBD_VOICE) {
             r->value = (r->tag_b == 0x07) ? ((kbd_voice_mask == 0x07) ? 1u : 0u)
                                           : ((kbd_voice_mask & r->tag_b) ? 1u : 0u);
+        }
+        if (r->value != prev) {
+            r->flags |= LUX_REG_DIRTY;
         }
     }
 }
@@ -655,23 +656,8 @@ static int8_t kbd_hit_semitone(const lux_region_t *kbd, int16_t x, int16_t y) {
 }
 
 static uint16_t note_freq_for_voice(int8_t semi, int v) {
-    static const int8_t ARP_OFFSETS[3] = { 0, 4, 7 };
-    double f = (double)SID_NOTES[semi];
-    if (kbd_octave > 0) {
-        f *= (double)(1u << kbd_octave);
-    } else if (kbd_octave < 0) {
-        f /= (double)(1u << (-kbd_octave));
-    }
-    int total_cents = (int)voice_semi[v] * 100 + (int)voice_cent[v];
-    if (arp_enabled) {
-        total_cents += (int)ARP_OFFSETS[arp_step % 3u] * 100;
-    }
-    if (total_cents != 0) {
-        f *= pow(2.0, (double)total_cents / 1200.0);
-    }
-    if (f < 1.0) f = 1.0;
-    if (f > 65535.0) f = 65535.0;
-    return (uint16_t)(f + 0.5);
+    return sid_client_note_freq(semi, kbd_octave, voice_semi[v], voice_cent[v],
+                                arp_enabled, arp_step);
 }
 
 static void trigger_note(int8_t semi) {
@@ -766,7 +752,9 @@ static int on_region_input(lux_region_t *hit, const lux_input_t *in, void *user)
             memcpy(last_pulsed_regs, sid_regs, 25);
         }
         sync_regions_from_regs();
-        lux_mark_all_dirty(regions, REGION_COUNT);
+        mark_dirty(ID_CHIP_SEL);
+        mark_dirty(ID_HEXGRID);
+        mark_dirty(ID_SCOPE);
         return LUX_EVT_CONSUMED;
     } else if (hit->kind == KIND_ARP && in->type == LUX_IN_POINTER_DOWN) {
         arp_enabled = !arp_enabled;
@@ -785,7 +773,8 @@ static int on_region_input(lux_region_t *hit, const lux_input_t *in, void *user)
                 memcpy(last_pulsed_regs, rx_regs, SRR_SID_NUM_REGS);
                 active_note = -1;
                 sync_regions_from_regs();
-                lux_mark_all_dirty(regions, REGION_COUNT);
+                mark_dirty(ID_HEXGRID);
+                mark_dirty(ID_SCOPE);
             }
         }
         return LUX_EVT_CONSUMED;
@@ -795,7 +784,8 @@ static int on_region_input(lux_region_t *hit, const lux_input_t *in, void *user)
         sid_regs[0x12] &= (uint8_t)~0x01u;
         active_note = -1;
         sync_regions_from_regs();
-        lux_mark_all_dirty(regions, REGION_COUNT);
+        mark_dirty(ID_HEXGRID);
+        mark_dirty(ID_SCOPE);
         return LUX_EVT_CONSUMED;
     } else if (hit->kind == KIND_HBAR && hit->w > 0) {
         int32_t rel = in->x - hit->x;
@@ -871,7 +861,8 @@ static int on_region_input(lux_region_t *hit, const lux_input_t *in, void *user)
             if (reg < 25) {
                 sid_regs[reg] = (uint8_t)(sid_regs[reg] + 0x11u);
                 sync_regions_from_regs();
-                lux_mark_all_dirty(regions, REGION_COUNT);
+                mark_dirty(ID_HEXGRID);
+                mark_dirty(ID_SCOPE);
             }
         }
         return LUX_EVT_CONSUMED;
@@ -896,6 +887,62 @@ static int8_t keycode_to_semitone(uint16_t code) {
         case 'E': return 16; case 'R': return 17; case '5': return 18; case 'T': return 19;
         case '6': return 20; case 'Y': return 21; case '7': return 22; case 'U': return 23;
         default:  return -1;
+    }
+}
+
+static void nudge_region_slider(lux_region_t *hit, int dir) {
+    if (!hit || dir == 0) return;
+    if (hit->kind == KIND_HBAR || hit->kind == KIND_VBAR) {
+        if (hit->tag_b == 0xF0 || hit->tag_b == 0x0F) {
+            int nib = (hit->tag_b == 0xF0) ? ((sid_regs[hit->tag_a] >> 4) & 0x0F)
+                                           : (sid_regs[hit->tag_a] & 0x0F);
+            nib += dir;
+            if (nib < 0) nib = 0;
+            if (nib > 15) nib = 15;
+            if (hit->tag_b == 0xF0) {
+                sid_regs[hit->tag_a] = (uint8_t)((sid_regs[hit->tag_a] & 0x0Fu) | (nib << 4));
+            } else {
+                sid_regs[hit->tag_a] = (uint8_t)((sid_regs[hit->tag_a] & 0xF0u) | nib);
+            }
+            hit->value = (uint16_t)(nib * 4369u);
+        } else {
+            int val = (int)sid_regs[hit->tag_a] + dir * 4;
+            if (val < 0) val = 0;
+            if (val > 255) val = 255;
+            sid_regs[hit->tag_a] = (uint8_t)val;
+            hit->value = (uint16_t)(val * 257u);
+        }
+        hit->flags |= LUX_REG_DIRTY;
+        if (hit->kind == KIND_VBAR) {
+            mark_dirty((uint16_t)(hit->parent_id + 14));
+        }
+        mark_dirty(ID_HEXGRID);
+        mark_dirty(ID_SCOPE);
+    } else if ((hit->kind == KIND_SEMI || hit->kind == KIND_CENT) && hit->tag_a < 3) {
+        int v = hit->tag_a;
+        if (hit->kind == KIND_SEMI) {
+            int s = (int)voice_semi[v] + dir;
+            if (s < -12) s = -12;
+            if (s > 12) s = 12;
+            voice_semi[v] = (int8_t)s;
+            hit->value = (uint16_t)(32768 + (s * 32767) / 12);
+        } else {
+            int c = (int)voice_cent[v] + dir * 5;
+            if (c < -100) c = -100;
+            if (c > 100) c = 100;
+            voice_cent[v] = (int8_t)c;
+            hit->value = (uint16_t)(32768 + (c * 32767) / 100);
+        }
+        hit->flags |= LUX_REG_DIRTY;
+        if (active_note >= 0 && (kbd_voice_mask & (1u << v))) {
+            uint16_t f = note_freq_for_voice(active_note, v);
+            int base = v * 7;
+            sid_regs[base + 0] = (uint8_t)(f & 0xFFu);
+            sid_regs[base + 1] = (uint8_t)(f >> 8);
+            sync_regions_from_regs();
+            mark_dirty((uint16_t)(hit->parent_id + 1));
+            mark_dirty(ID_HEXGRID);
+        }
     }
 }
 
@@ -938,6 +985,11 @@ static void handle_input(const lux_input_t *in) {
         return;
     }
     if (in->type == LUX_IN_POINTER_DOWN) {
+        if (in->code == 64 || in->code == 65) {
+            nudge_region_slider(lux_hit_test(regions, REGION_COUNT, in->x, in->y),
+                                (in->code == 64) ? 1 : -1);
+            return;
+        }
         lux_region_t *hit = lux_hit_test(regions, REGION_COUNT, in->x, in->y);
         if (hit && (hit->kind == KIND_HBAR || hit->kind == KIND_VBAR ||
                     hit->kind == KIND_SEMI || hit->kind == KIND_CENT)) {
@@ -962,26 +1014,8 @@ static void probe_sid_status(void) {
     uint8_t prev_c = sid_chips;
     uint8_t prev_v = sid_voices;
 
-    uint8_t info[8];
     size_t rlen = 0;
-    int rc = srr_udp_request(sid_ep, SRR_SVC_SID_CHIP(0), 0x0014u,
-                             NULL, 0, info, sizeof(info), &rlen, 15);
-    if (rc == 0 && rlen >= 4) {
-        sid_backend = (info[0] == 0) ? 3u : info[0]; /* 1=EMU, 2=P1, 3=HEADLESS */
-        sid_chips   = info[1];
-        sid_voices  = info[2];
-    } else if (rc == -3) {
-        /* Legacy P1 firmware without 0x0014: probe 0x0050 / 0x0051 READ_REGS */
-        uint8_t dummy[SRR_SID_NUM_REGS];
-        sid_backend = 2u;
-        sid_voices  = 3u;
-        sid_chips   = (srr_udp_request(sid_ep, SRR_SVC_SID_CHIP(1), SRR_SID_OP_READ_REGS,
-                                       NULL, 0, dummy, sizeof(dummy), &rlen, 15) == 0) ? 6u : 1u;
-    } else {
-        sid_backend = 0u;
-        sid_chips   = 0u;
-        sid_voices  = 0u;
-    }
+    sid_client_query_backend(sid_ep, &sid_backend, &sid_chips, &sid_voices);
 
     if (sid_backend != prev_b || sid_chips != prev_c || sid_voices != prev_v) {
         mark_dirty(ID_SID_STATUS);
@@ -998,42 +1032,24 @@ static void probe_sid_status(void) {
             rlen >= SRR_SID_NUM_REGS) {
             int any = 0;
             for (size_t i = 0; i < SRR_SID_NUM_REGS; i++) if (rx[i]) { any = 1; break; }
-            if (any && memcmp(rx, sid_regs, SRR_SID_NUM_REGS) != 0) {
+            if ((any || remote_active[active_chip]) && memcmp(rx, sid_regs, SRR_SID_NUM_REGS) != 0) {
                 memcpy(sid_regs, rx, SRR_SID_NUM_REGS);
                 memcpy(chip_regs[active_chip], rx, SRR_SID_NUM_REGS);
                 memcpy(last_pulsed_regs, rx, SRR_SID_NUM_REGS);
                 sync_regions_from_regs();
-                lux_mark_all_dirty(regions, REGION_COUNT);
+                mark_dirty(ID_HEXGRID);
+                mark_dirty(ID_SCOPE);
             }
+            remote_active[active_chip] = (uint8_t)any;
         }
     }
 }
 
 static void pulse_sid_if_changed(void) {
-    if (!sid_ep) return;
-    uint8_t pairs[8];
-    size_t diff_count = 0;
-    for (uint8_t i = 0; i < SRR_SID_NUM_REGS; i++) {
-        if (sid_regs[i] != last_pulsed_regs[i]) {
-            if (diff_count < 4) {
-                pairs[diff_count * 2 + 0] = i;
-                pairs[diff_count * 2 + 1] = sid_regs[i];
-            }
-            diff_count++;
-        }
+    if (sid_client_pulse_diff(sid_ep, active_chip, sid_regs, last_pulsed_regs)) {
+        memcpy(chip_regs[active_chip], sid_regs, SRR_SID_NUM_REGS);
+        remote_active[active_chip] = 1;
     }
-    if (diff_count == 0) return;
-
-    uint16_t svc = SRR_SVC_SID_CHIP(active_chip);
-    if (diff_count == 1) {
-        srr_udp_pulse(sid_ep, svc, SRR_SID_OP_WRITE_REG, pairs, 2);
-    } else if (diff_count <= 4) {
-        srr_udp_pulse(sid_ep, svc, SRR_SID_OP_WRITE_BATCH, pairs, diff_count * 2);
-    } else {
-        srr_udp_pulse(sid_ep, svc, SRR_SID_OP_WRITE_DUMP, sid_regs, SRR_SID_NUM_REGS);
-    }
-    memcpy(last_pulsed_regs, sid_regs, SRR_SID_NUM_REGS);
-    memcpy(chip_regs[active_chip], sid_regs, SRR_SID_NUM_REGS);
 }
 
 typedef struct {
@@ -1075,7 +1091,6 @@ static int ui_srr_rx(void *transport, uint16_t service_id, void *buf, size_t cap
         memcpy(live_scope, t + 4, 16);
         has_live_scope = (sid_backend == 1u);
         telem_age_ticks = 0;
-        sid_probe_ticks = 0;
         if (has_live_scope) {
             mark_dirty(ID_SCOPE);
         }

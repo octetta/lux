@@ -269,5 +269,48 @@ sequenceDiagram
     OTP->>Console: "SRR PULSE 0x0060/0x0001"
     Console->>Emu: "SRR REQUEST READ_REGS (0x0005)"
     Emu-->>Console: "25B ($D400-$D418) from DSP or P1"
-    Console-->>OTP: "Full UI repaint (80 regions)"
+    Console-->>OTP: "Dirty UI repaint"
+```
+
+---
+
+## Implementing a Native Framebuffer / Display Sink
+
+Any native window (such as **raylib**), Linux `/dev/fb0`, or MCU SPI display can act as a `lux` sink without SDL or a browser by decoding `lux_draw_batch_t` frames and sending back `LUX_IN_EXPOSE` / `LUX_IN_ACK`:
+
+```c
+/* Minimal C99 LUX_DIR_DRAW decoder loop for raylib or a native framebuffer */
+void sink_process_frame(const uint8_t *pkt, size_t len, lux_bus_t *bus) {
+    size_t off = 0;
+    int need_ack = 0;
+
+    while (off + LUX_BATCH_HDR_SIZE <= len) {
+        lux_draw_batch_t b;
+        if (lux_read_batch_hdr(pkt + off, len - off, &b) != 0) break;
+        off += LUX_BATCH_HDR_SIZE;
+        if (off + b.byte_len > len) break;
+
+        /* Clip drawing to (b.clip_x, b.clip_y, b.clip_w, b.clip_h):
+         * e.g. in raylib: BeginScissorMode(b.clip_x, b.clip_y, b.clip_w, b.clip_h); */
+        const uint8_t *ops = pkt + off;
+        size_t p = 0;
+        while (p < b.byte_len) {
+            uint8_t op = ops[p++];
+            /* Dispatch LUX_OP_FILL_RECT .. LUX_OP_BLIT_REGION
+             * (e.g. raylib DrawRectangle/DrawLine/DrawCircle/DrawText, or RenderTexture) */
+            (void)op;
+            break;
+        }
+        /* e.g. in raylib: EndScissorMode(); */
+        if (b.flags & LUX_DRAW_FLUSH) need_ack = 1;
+        off += b.byte_len;
+    }
+
+    if (need_ack) {
+        uint8_t ack[LUX_INPUT_WIRE_SIZE];
+        lux_input_t in = { LUX_DIR_INPUT, LUX_IN_ACK, 0, 0, 0, 0, 0 };
+        lux_write_input(ack, sizeof(ack), &in);
+        bus->send_frame(bus->ctx, ack, sizeof(ack));
+    }
+}
 ```

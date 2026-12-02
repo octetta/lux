@@ -38,6 +38,7 @@ extern "C" {
 #define SRR_SID_OP_MULTI_WRITE_BATCH 0x0011U /* Write batch to chips: [ {chip, reg, val}... ] */
 #define SRR_SID_OP_RESET_ALL         0x0012U /* Reset all active SID chips (up to 6 chips / 18 voices) */
 #define SRR_SID_OP_STEREO_PAN_NOTE   0x0013U /* Dual-SID Stereo Note: [note(1B), wave(1B), detune(1B)] */
+#define SRR_SID_OP_IDENTIFY          0x0014U /* Query backend capability: [backend, chips, voices, ntsc] */
 
 /* Standard SID Registers (MOS 6581 / 8580) */
 #define SRR_SID_NUM_REGS        25U

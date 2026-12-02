@@ -1,6 +1,8 @@
 #include "lux/lux.h"
+#include "lux/lux_srr.h"
 #include <assert.h>
 #include <stdio.h>
+#include <string.h>
 
 static int spy_count = 0;
 
@@ -21,6 +23,29 @@ static int target_cb(lux_region_t *r, const lux_input_t *in, void *user) {
 static int route_dispatch(lux_region_t *r, const lux_input_t *in, void *user) {
     if (r->id == 3) return spy_filter_cb(r, in, user);
     return target_cb(r, in, user);
+}
+
+typedef struct {
+    uint8_t  last_buf[64];
+    size_t   last_len;
+    uint16_t last_svc;
+} mock_srr_t;
+
+static int mock_srr_tx(void *transport, uint16_t service_id, const void *buf, size_t len) {
+    mock_srr_t *m = (mock_srr_t *)transport;
+    if (len > sizeof(m->last_buf)) return -1;
+    memcpy(m->last_buf, buf, len);
+    m->last_len = len;
+    m->last_svc = service_id;
+    return 0;
+}
+
+static int mock_srr_rx(void *transport, uint16_t service_id, void *buf, size_t cap, size_t *out_len) {
+    mock_srr_t *m = (mock_srr_t *)transport;
+    if (service_id != m->last_svc || m->last_len > cap) return -1;
+    memcpy(buf, m->last_buf, m->last_len);
+    *out_len = m->last_len;
+    return 0;
 }
 
 int main(void) {
@@ -92,6 +117,34 @@ int main(void) {
     assert(sw.overflow);
     assert(sw.len == 27);
 
-    printf("test_lux_core passed (wire codec + filter routing + flow control + %zu-byte batch)\n", w.len);
+    /* LUX_REG_OPAQUE blocks clicks from leaking to sensitive regions behind */
+    lux_region_t opq_regs[2] = {
+        { 10, 0, 0, 0, 50, 50, LUX_REG_SENSITIVE, 0, 0, 0, 0 },
+        { 11, 0, 0, 0, 50, 50, LUX_REG_OPAQUE,    0, 0, 0, 0 }
+    };
+    handled_by = 0;
+    assert(lux_route_input(opq_regs, 2, &click, target_cb, &handled_by) == LUX_EVT_CONSUMED);
+    assert(handled_by == 0);
+
+    /* Malformed/truncated wire header rejection */
+    uint8_t bad_in[LUX_INPUT_WIRE_SIZE] = { 0x99, 1, 0 };
+    assert(lux_read_input(bad_in, sizeof(bad_in), &parsed) == -1);
+    assert(lux_read_input(wire_in, LUX_INPUT_WIRE_SIZE - 1, &parsed) == -1);
+    assert(lux_read_batch_hdr(bad_in, sizeof(bad_in), &bh) == -1);
+    assert(lux_read_batch_hdr(buf, LUX_BATCH_HDR_SIZE - 1, &bh) == -1);
+
+    /* lux_srr transport vtable round-trip */
+    mock_srr_t mock;
+    memset(&mock, 0, sizeof(mock));
+    lux_srr_ctx_t sctx = { &mock, LUX_SRR_SVC_UI, mock_srr_tx, mock_srr_rx };
+    lux_bus_t bus;
+    lux_bus_bind_srr(&bus, &sctx);
+    assert(bus.send_frame(bus.ctx, wire_in, sizeof(wire_in)) == 0);
+    uint8_t rx_wire[LUX_INPUT_WIRE_SIZE];
+    size_t rx_len = 0;
+    assert(bus.poll_frame(bus.ctx, rx_wire, sizeof(rx_wire), &rx_len) == 0);
+    assert(rx_len == LUX_INPUT_WIRE_SIZE && memcmp(rx_wire, wire_in, LUX_INPUT_WIRE_SIZE) == 0);
+
+    printf("test_lux_core passed (wire codec + filter/opaque routing + flow control + lux_srr + %zu-byte batch)\n", w.len);
     return 0;
 }

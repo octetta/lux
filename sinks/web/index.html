@@ -18,10 +18,14 @@
     }
     canvas {
       width: 960px;
-      height: 540px;
+      max-width: 100vw;
+      height: auto;
+      max-height: 85vh;
+      aspect-ratio: 16 / 9;
       border: 1px solid #3d405b;
       background: #111317;
       cursor: crosshair;
+      touch-action: none;
     }
     #status {
       margin-top: 8px;
@@ -109,10 +113,23 @@
       const [x, y] = canvasCoords(ev);
       sendInput(2, x, y, ev.buttons, mods(ev));
     });
-    canvas.addEventListener("pointerup", (ev) => {
+    function onPointerEnd(ev) {
       const [x, y] = canvasCoords(ev);
       sendInput(3, x, y, ev.buttons, mods(ev));
-    });
+    }
+    canvas.addEventListener("pointerup", onPointerEnd);
+    canvas.addEventListener("pointercancel", onPointerEnd);
+    let wheelAccum = 0;
+    canvas.addEventListener("wheel", (ev) => {
+      ev.preventDefault();
+      if (ev.deltaY === 0) return;
+      wheelAccum += ev.deltaY;
+      if (Math.abs(wheelAccum) < 24) return;
+      const dir = wheelAccum < 0 ? 64 : 65;
+      wheelAccum = 0;
+      const [x, y] = canvasCoords(ev);
+      sendInput(1, x, y, dir, mods(ev));
+    }, { passive: false });
     let activeKeyCode = 0;
     window.addEventListener("keydown", (ev) => {
       if (ev.ctrlKey || ev.altKey || ev.metaKey) return;
@@ -134,6 +151,137 @@
         activeKeyCode = 0;
       }
     });
+
+    const OP_HANDLERS = {
+      0x01(dv, _u8, off, end) { // FILL_RECT
+        if (off + 9 > end) return -1;
+        ctx.fillStyle = PALETTE[dv.getUint8(off) & 15];
+        ctx.fillRect(dv.getInt16(off + 1, true), dv.getInt16(off + 3, true),
+                     dv.getInt16(off + 5, true), dv.getInt16(off + 7, true));
+        return off + 9;
+      },
+      0x02(dv, _u8, off, end) { // STROKE_RECT
+        if (off + 9 > end) return -1;
+        const rx = dv.getInt16(off + 1, true), ry = dv.getInt16(off + 3, true);
+        const rw = dv.getInt16(off + 5, true), rh = dv.getInt16(off + 7, true);
+        ctx.fillStyle = PALETTE[dv.getUint8(off) & 15];
+        ctx.fillRect(rx, ry, rw, 1);
+        ctx.fillRect(rx, ry + rh - 1, rw, 1);
+        ctx.fillRect(rx, ry, 1, rh);
+        ctx.fillRect(rx + rw - 1, ry, 1, rh);
+        return off + 9;
+      },
+      0x03(dv, _u8, off, end) { // LINE
+        if (off + 9 > end) return -1;
+        ctx.strokeStyle = PALETTE[dv.getUint8(off) & 15];
+        ctx.beginPath();
+        ctx.moveTo(dv.getInt16(off + 1, true) + 0.5, dv.getInt16(off + 3, true) + 0.5);
+        ctx.lineTo(dv.getInt16(off + 5, true) + 0.5, dv.getInt16(off + 7, true) + 0.5);
+        ctx.stroke();
+        return off + 9;
+      },
+      0x04(dv, _u8, off, end) { // POLYLINE
+        if (off + 2 > end) return -1;
+        ctx.strokeStyle = PALETTE[dv.getUint8(off) & 15];
+        const n = dv.getUint8(off + 1);
+        off += 2;
+        if (off + n * 4 > end) return -1;
+        ctx.beginPath();
+        for (let i = 0; i < n; i++, off += 4) {
+          const px = dv.getInt16(off, true), py = dv.getInt16(off + 2, true);
+          i === 0 ? ctx.moveTo(px, py) : ctx.lineTo(px, py);
+        }
+        ctx.stroke();
+        return off;
+      },
+      0x05(dv, _u8, off, end) { // CIRCLE
+        if (off + 8 > end) return -1;
+        ctx.fillStyle = ctx.strokeStyle = PALETTE[dv.getUint8(off) & 15];
+        const fill = dv.getUint8(off + 1);
+        const ccx = dv.getInt16(off + 2, true), ccy = dv.getInt16(off + 4, true);
+        const r = dv.getUint16(off + 6, true);
+        ctx.beginPath();
+        ctx.arc(ccx, ccy, r, 0, Math.PI * 2);
+        fill ? ctx.fill() : ctx.stroke();
+        return off + 8;
+      },
+      0x06(dv, u8, off, end) { // TEXT
+        if (off + 8 > end) return -1;
+        const fg = dv.getUint8(off) & 15, bg = dv.getUint8(off + 1);
+        const scaleVal = Math.max(1, dv.getUint8(off + 2));
+        const tx = dv.getInt16(off + 3, true), ty = dv.getInt16(off + 5, true);
+        const len = dv.getUint8(off + 7);
+        if (off + 8 + len > end) return -1;
+        const str = new TextDecoder().decode(u8.subarray(off + 8, off + 8 + len));
+        ctx.font = `bold ${8 * scaleVal}px monospace`;
+        ctx.textBaseline = "top";
+        if (bg !== 0xff) {
+          ctx.fillStyle = PALETTE[bg & 15];
+          ctx.fillRect(tx, ty, Math.ceil(ctx.measureText(str).width), 8 * scaleVal);
+        }
+        ctx.fillStyle = PALETTE[fg];
+        ctx.fillText(str, tx, ty);
+        return off + 8 + len;
+      },
+      0x07(dv, u8, off, end) { // BITMAP_1BPP
+        if (off + 8 > end) return -1;
+        const fg = dv.getUint8(off) & 15, bg = dv.getUint8(off + 1);
+        const bx = dv.getInt16(off + 2, true), by = dv.getInt16(off + 4, true);
+        const bw = dv.getUint8(off + 6), bh = dv.getUint8(off + 7);
+        const byteCount = Math.ceil((bw * bh) / 8);
+        if (off + 8 + byteCount > end) return -1;
+        off += 8;
+        for (let py = 0; py < bh; py++) {
+          for (let px = 0; px < bw; px++) {
+            const bitIdx = py * bw + px;
+            const bit = (u8[off + (bitIdx >> 3)] >> (7 - (bitIdx & 7))) & 1;
+            if (bit) {
+              ctx.fillStyle = PALETTE[fg];
+              ctx.fillRect(bx + px, by + py, 1, 1);
+            } else if (bg !== 0xff) {
+              ctx.fillStyle = PALETTE[bg & 15];
+              ctx.fillRect(bx + px, by + py, 1, 1);
+            }
+          }
+        }
+        return off + byteCount;
+      },
+      0x08(dv, _u8, off, end) { // HBAR
+        if (off + 12 > end) return -1;
+        const fg = PALETTE[dv.getUint8(off) & 15], bg = PALETTE[dv.getUint8(off + 1) & 15];
+        const x = dv.getInt16(off + 2, true), y = dv.getInt16(off + 4, true);
+        const w = dv.getInt16(off + 6, true), h = dv.getInt16(off + 8, true);
+        const ratio = dv.getUint16(off + 10, true) / 65535;
+        ctx.fillStyle = bg; ctx.fillRect(x, y, w, h);
+        ctx.fillStyle = fg; ctx.fillRect(x, y, Math.round(w * ratio), h);
+        return off + 12;
+      },
+      0x09(dv, _u8, off, end) { // VBAR
+        if (off + 12 > end) return -1;
+        const fg = PALETTE[dv.getUint8(off) & 15], bg = PALETTE[dv.getUint8(off + 1) & 15];
+        const x = dv.getInt16(off + 2, true), y = dv.getInt16(off + 4, true);
+        const w = dv.getInt16(off + 6, true), h = dv.getInt16(off + 8, true);
+        const ratio = dv.getUint16(off + 10, true) / 65535;
+        const fillH = Math.round(h * ratio);
+        ctx.fillStyle = bg; ctx.fillRect(x, y, w, h);
+        ctx.fillStyle = fg; ctx.fillRect(x, y + (h - fillH), w, fillH);
+        return off + 12;
+      },
+      0x0A(dv, _u8, off, end) { // PALETTE
+        if (off + 4 > end) return -1;
+        const idx = dv.getUint8(off) & 15;
+        PALETTE[idx] = `rgb(${dv.getUint8(off + 1)},${dv.getUint8(off + 2)},${dv.getUint8(off + 3)})`;
+        return off + 4;
+      },
+      0x0B(dv, _u8, off, end) { // BLIT_REGION
+        if (off + 12 > end) return -1;
+        const sx = dv.getInt16(off, true), sy = dv.getInt16(off + 2, true);
+        const dx = dv.getInt16(off + 4, true), dy = dv.getInt16(off + 6, true);
+        const bw = dv.getInt16(off + 8, true), bh = dv.getInt16(off + 10, true);
+        ctx.drawImage(canvas, sx * scale, sy * scale, bw * scale, bh * scale, dx, dy, bw, bh);
+        return off + 12;
+      }
+    };
 
     function renderDrawStream(arrayBuffer) {
       const dv = new DataView(arrayBuffer);
@@ -159,127 +307,11 @@
         ctx.clip();
 
         while (off < end) {
-          const op = dv.getUint8(off++);
-          if (op === 0x01) { // FILL_RECT
-            if (off + 9 > end) break;
-            ctx.fillStyle = PALETTE[dv.getUint8(off) & 15];
-            ctx.fillRect(dv.getInt16(off+1, true), dv.getInt16(off+3, true),
-                         dv.getInt16(off+5, true), dv.getInt16(off+7, true));
-            off += 9;
-          } else if (op === 0x02) { // STROKE_RECT
-            if (off + 9 > end) break;
-            const rx = dv.getInt16(off+1, true), ry = dv.getInt16(off+3, true);
-            const rw = dv.getInt16(off+5, true), rh = dv.getInt16(off+7, true);
-            ctx.fillStyle = PALETTE[dv.getUint8(off) & 15];
-            ctx.fillRect(rx, ry, rw, 1);
-            ctx.fillRect(rx, ry + rh - 1, rw, 1);
-            ctx.fillRect(rx, ry, 1, rh);
-            ctx.fillRect(rx + rw - 1, ry, 1, rh);
-            off += 9;
-          } else if (op === 0x03) { // LINE
-            if (off + 9 > end) break;
-            ctx.strokeStyle = PALETTE[dv.getUint8(off) & 15];
-            ctx.beginPath();
-            ctx.moveTo(dv.getInt16(off+1, true) + 0.5, dv.getInt16(off+3, true) + 0.5);
-            ctx.lineTo(dv.getInt16(off+5, true) + 0.5, dv.getInt16(off+7, true) + 0.5);
-            ctx.stroke();
-            off += 9;
-          } else if (op === 0x04) { // POLYLINE
-            if (off + 2 > end) break;
-            ctx.strokeStyle = PALETTE[dv.getUint8(off) & 15];
-            const n = dv.getUint8(off + 1);
-            off += 2;
-            if (off + n * 4 > end) break;
-            ctx.beginPath();
-            for (let i = 0; i < n; i++, off += 4) {
-              const px = dv.getInt16(off, true), py = dv.getInt16(off + 2, true);
-              i === 0 ? ctx.moveTo(px, py) : ctx.lineTo(px, py);
-            }
-            ctx.stroke();
-          } else if (op === 0x05) { // CIRCLE
-            if (off + 8 > end) break;
-            ctx.fillStyle = ctx.strokeStyle = PALETTE[dv.getUint8(off) & 15];
-            const fill = dv.getUint8(off + 1);
-            const ccx = dv.getInt16(off + 2, true), ccy = dv.getInt16(off + 4, true);
-            const r = dv.getUint16(off + 6, true);
-            off += 8;
-            ctx.beginPath();
-            ctx.arc(ccx, ccy, r, 0, Math.PI * 2);
-            fill ? ctx.fill() : ctx.stroke();
-          } else if (op === 0x06) { // TEXT
-            if (off + 8 > end) break;
-            const fg = dv.getUint8(off) & 15, bg = dv.getUint8(off + 1);
-            const scale = Math.max(1, dv.getUint8(off + 2));
-            const tx = dv.getInt16(off + 3, true), ty = dv.getInt16(off + 5, true);
-            const len = dv.getUint8(off + 7);
-            if (off + 8 + len > end) break;
-            const str = new TextDecoder().decode(u8.subarray(off + 8, off + 8 + len));
-            off += 8 + len;
-            ctx.font = `bold ${8 * scale}px monospace`;
-            ctx.textBaseline = "top";
-            if (bg !== 0xff) {
-              ctx.fillStyle = PALETTE[bg & 15];
-              ctx.fillRect(tx, ty, Math.ceil(ctx.measureText(str).width), 8 * scale);
-            }
-            ctx.fillStyle = PALETTE[fg];
-            ctx.fillText(str, tx, ty);
-          } else if (op === 0x07) { // BITMAP_1BPP
-            if (off + 8 > end) break;
-            const fg = dv.getUint8(off) & 15, bg = dv.getUint8(off + 1);
-            const bx = dv.getInt16(off + 2, true), by = dv.getInt16(off + 4, true);
-            const bw = dv.getUint8(off + 6), bh = dv.getUint8(off + 7);
-            const byteCount = Math.ceil((bw * bh) / 8);
-            if (off + 8 + byteCount > end) break;
-            off += 8;
-            for (let py = 0; py < bh; py++) {
-              for (let px = 0; px < bw; px++) {
-                const bitIdx = py * bw + px;
-                const bit = (u8[off + (bitIdx >> 3)] >> (7 - (bitIdx & 7))) & 1;
-                if (bit) {
-                  ctx.fillStyle = PALETTE[fg];
-                  ctx.fillRect(bx + px, by + py, 1, 1);
-                } else if (bg !== 0xff) {
-                  ctx.fillStyle = PALETTE[bg & 15];
-                  ctx.fillRect(bx + px, by + py, 1, 1);
-                }
-              }
-            }
-            off += byteCount;
-          } else if (op === 0x08) { // HBAR
-            if (off + 12 > end) break;
-            const fg = PALETTE[dv.getUint8(off) & 15], bg = PALETTE[dv.getUint8(off + 1) & 15];
-            const x = dv.getInt16(off+2, true), y = dv.getInt16(off+4, true);
-            const w = dv.getInt16(off+6, true), h = dv.getInt16(off+8, true);
-            const ratio = dv.getUint16(off+10, true) / 65535;
-            off += 12;
-            ctx.fillStyle = bg; ctx.fillRect(x, y, w, h);
-            ctx.fillStyle = fg; ctx.fillRect(x, y, Math.round(w * ratio), h);
-          } else if (op === 0x09) { // VBAR
-            if (off + 12 > end) break;
-            const fg = PALETTE[dv.getUint8(off) & 15], bg = PALETTE[dv.getUint8(off + 1) & 15];
-            const x = dv.getInt16(off+2, true), y = dv.getInt16(off+4, true);
-            const w = dv.getInt16(off+6, true), h = dv.getInt16(off+8, true);
-            const ratio = dv.getUint16(off+10, true) / 65535;
-            const fillH = Math.round(h * ratio);
-            off += 12;
-            ctx.fillStyle = bg; ctx.fillRect(x, y, w, h);
-            ctx.fillStyle = fg; ctx.fillRect(x, y + (h - fillH), w, fillH);
-          } else if (op === 0x0A) { // PALETTE
-            if (off + 4 > end) break;
-            const idx = dv.getUint8(off) & 15;
-            const r = dv.getUint8(off+1), g = dv.getUint8(off+2), b = dv.getUint8(off+3);
-            PALETTE[idx] = `rgb(${r},${g},${b})`;
-            off += 4;
-          } else if (op === 0x0B) { // BLIT_REGION
-            if (off + 12 > end) break;
-            const sx = dv.getInt16(off, true), sy = dv.getInt16(off+2, true);
-            const dx = dv.getInt16(off+4, true), dy = dv.getInt16(off+6, true);
-            const bw = dv.getInt16(off+8, true), bh = dv.getInt16(off+10, true);
-            off += 12;
-            ctx.drawImage(canvas, sx * scale, sy * scale, bw * scale, bh * scale, dx, dy, bw, bh);
-          } else {
-            break;
-          }
+          const handler = OP_HANDLERS[dv.getUint8(off++)];
+          if (!handler) break;
+          const next = handler(dv, u8, off, end);
+          if (next < 0) break;
+          off = next;
         }
         ctx.restore();
       }

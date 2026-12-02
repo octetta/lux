@@ -2,6 +2,20 @@
 
 All notable changes to `lux` are documented in this file.
 
+## [0.1.1] - 2026-12-02
+
+### Added
+- **Shared SID Client Helpers (`examples/common/sid_client.h`)**: Shared `SID_NOTES[24]` table, `sid_client_note_freq()`, `sid_client_pulse_diff()`, and `sid_client_query_backend()`.
+- **End-to-End Test (`tests/test_e2e.py`, `make test-e2e`)**: Automated `srr_udp` integration test covering `EXPOSE` silence, `Ctrl+Shift+R` reload guard, `Chip 1`/`Chip 2` note routing, and `SRR_SID_OP_IDENTIFY`.
+- **Wheel / Touch / Trackpad Support**: SGR mouse-wheel fine-stepping in `sid_tui.c`, accumulated trackpad `wheel` nudging in `sinks/web/index.html` + `sid_console.c`, `touch-action: none`, `pointercancel`, and responsive `<canvas>` sizing.
+- **Native Sink Docs (`docs/ARCHITECTURE.md`)**: Added C99 `LUX_DIR_DRAW` decoder snippet for raylib, `/dev/fb0`, and MCU displays; removed empty `sinks/sdl2/lux_sdl2.c` stub.
+
+### Fixed
+- **Bidirectional GUI ↔ TUI Sync**: Stopped incoming `LUX_SRR_OP_TELEMETRY` pulses in `sid_console.c` from starving `probe_sid_status()`'s `READ_REGS` sync, and added `remote_active[]` tracking so all-zero chip resets sync cleanly.
+- **Dirty-Region & Frame Efficiency**: `sync_regions_from_regs()` in `sid_console.c` now diffs `r->value` instead of marking all 80 regions dirty on passive sync/panic/hexgrid clicks; `sid_tui.c` skips `render_tui_frame()` on idle ticks and highlights changed `$D400-$D418` hex bytes.
+- **TUI Escape-Sequence Handling**: `sid_tui.c` now consumes CSI, SS3, and Alt+key sequences instead of exiting on arrow keys.
+- **Build & Protocol Hygiene**: Added `-MMD -MP` dependency tracking to `Makefile` and named `SRR_SID_OP_IDENTIFY` (`0x0014U`) in `srr_sid.h`.
+
 ## [0.1.0] - 2026-12-02
 
 ### Added

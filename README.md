@@ -73,11 +73,9 @@ lux/
 │   ├── sid_audio.c                 # miniaudio 48 kHz 6-chip stereo playback backend
 │   └── sid_emu.c                   # SRR_SVC_SID (0x0050..0x0055) server + P1 UART bridge
 ├── sinks/
-│   ├── web/
-│   │   ├── index.html              # Stateless 640x360 HTML5 <canvas> sink (all 11 opcodes + ACK)
-│   │   └── lux_relay.exs           # Standalone Mix.install (Bandit + WebSockAdapter) relay & supervisor
-│   └── sdl2/
-│       └── lux_sdl2.c              # Native desktop / framebuffer display sink stub
+│   └── web/
+│       ├── index.html              # Stateless 640x360 HTML5 <canvas> sink (all 11 opcodes + ACK)
+│       └── lux_relay.exs           # Standalone Mix.install (Bandit + WebSockAdapter) relay & supervisor
 ├── scripts/
 │   └── sync_srr.sh                 # Copies pinned C headers/sources from ../srr without git submodules
 ├── tests/

@@ -22,8 +22,7 @@
 #include <string.h>
 #include <unistd.h>
 
-/* Optional capability query & reverse telemetry pulse opcodes */
-#define SID_EMU_OP_IDENTIFY  0x0014U
+/* Reverse telemetry pulse opcodes */
 #define LUX_SRR_SVC_UI       0x0060U
 #define LUX_SRR_OP_TELEMETRY 0x0015U
 
@@ -435,7 +434,7 @@ int main(int argc, char **argv) {
         size_t rlen = 0;
         int ok = 0;
 
-        if (hdr.operation_id == SID_EMU_OP_IDENTIFY) {
+        if (hdr.operation_id == SRR_SID_OP_IDENTIFY) {
             reply[0] = p1_uart ? SID_BACKEND_P1_UART : (audio ? SID_BACKEND_EMU : SID_BACKEND_HEADLESS);
             reply[1] = SRR_SID_MAX_CHIPS;
             reply[2] = 3;
