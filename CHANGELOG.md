@@ -2,6 +2,14 @@
 
 All notable changes to `lux` are documented in this file.
 
+## [Unreleased]
+
+### Added
+- **Core Polish (`include/lux/lux.h`, `src/lux_core.c`)**: Iterative, cycle-safe `lux_mark_dirty_upward()` plus documented `lux_writer_t` / `lux_end_batch()` and `lux_flow_t` engine-loop contracts.
+- **Expanded E2E Tests (`tests/test_e2e.py`)**: Added `test_hello_meter_and_flow_control()` verifying live `hello_meter` UDP delta (`74 B`) and slow-ACK backpressure.
+- **Web Sink Debug Overlay (`sinks/web/index.html`)**: `F1` toggleable `<canvas id="dbg">` overlay showing region bounds, IDs, byte counts, and last photon/batch stats.
+- **`make hello-gui` & Standalone Raylib Sink (`sinks/raylib/lux_raylib.c`)**: `LUX_ENGINE` override in `lux_relay.exs` for `hello_meter` browser demo, plus optional `make raylib-sink` native sink.
+
 ## [0.1.1] - 2026-12-02
 
 ### Added

@@ -43,9 +43,10 @@ Dragging a slider or toggling a voice parameter updates only the dirty region in
    If you don't have a Parallax Propeller P1 connected, run `make sid-emu` to turn `sid_console`'s `srr_udp` register pulses into real-time 48 kHz audio via the built-in C99 SID DSP and `miniaudio`. See [sid-emu/README.md](sid-emu/README.md).
 4. **Launch the single-file Elixir OTP supervisor & WebSocket relay** (requires Elixir >= 1.15):
    ```sh
-   make gui
+   make gui          # SID Console -> http://localhost:4000
+   make hello-gui    # Minimal 4-slider hello_meter demo -> http://localhost:4000
    ```
-   Open `http://localhost:4000` in a browser. Elixir spawns and supervises `build/sid_console` via an Erlang `Port`, serves `sinks/web/index.html`, upgrades `/ws`, and relays binary `LUX_DIR_INPUT` and `LUX_DIR_DRAW` frames over `srr_udp` (`Srr.Wire`). Play notes by clicking the 2-octave keyboard or typing on `Z–M` (lower octave) and `Q–U` (upper octave).
+   Open `http://localhost:4000` in a browser (press `F1` to toggle the region/photon debug overlay). Elixir spawns and supervises the engine via an Erlang `Port`, serves `sinks/web/index.html`, upgrades `/ws`, and relays binary `LUX_DIR_INPUT` and `LUX_DIR_DRAW` frames over `srr_udp` (`Srr.Wire`). Play notes by clicking the 2-octave keyboard or typing on `Z–M` (lower octave) and `Q–U` (upper octave).
 
 ---
 
@@ -53,6 +54,7 @@ Dragging a slider or toggling a voice parameter updates only the dirty region in
 
 ```text
 lux/
+├── .github/workflows/ci.yml        # CI running make test && make test-e2e
 ├── LICENSE                         # MIT License
 ├── Makefile                        # Builds liblux.a, test_lux_core, sid_console, sid_emu, and runs demo
 ├── README.md                       # Project overview and quick start
@@ -83,12 +85,15 @@ lux/
 │   ├── sid_audio.c                 # miniaudio 48 kHz 6-chip stereo playback backend
 │   └── sid_emu.c                   # SRR_SVC_SID (0x0050..0x0055) server + P1 UART bridge
 ├── sinks/
+│   ├── raylib/
+│   │   └── lux_raylib.c            # Optional standalone native raylib display sink (make raylib-sink)
 │   └── web/
-│       ├── index.html              # Stateless 640x360 HTML5 <canvas> sink (all 11 opcodes + ACK)
+│       ├── index.html              # Stateless 640x360 HTML5 <canvas> sink (all 11 opcodes + ACK + F1 debug)
 │       └── lux_relay.exs           # Standalone Mix.install (Bandit + WebSockAdapter) relay & supervisor
 ├── scripts/
 │   └── sync_srr.sh                 # Copies pinned C headers/sources from ../srr without git submodules
 ├── tests/
+│   ├── test_e2e.py                 # Python srr_udp E2E tests (sid_console + hello_meter slow-ACK)
 │   └── test_lux_core.c             # Unit tests for wire codecs, filter routing, flow control, and batches
 ├── vendor/
 │   ├── miniaudio/                  # Single-header miniaudio.h playback library

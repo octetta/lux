@@ -98,4 +98,6 @@ void sink_step(lux_bus_t *bus, uint8_t *rx_buf, size_t rx_cap) {
 }
 ```
 
-For a complete working browser sink in ~325 lines, see [`sinks/web/index.html`](../sinks/web/index.html).
+For complete working sinks, see:
+- [`sinks/web/index.html`](../sinks/web/index.html) (HTML5 `<canvas>` + `F1` debug overlay)
+- [`sinks/raylib/lux_raylib.c`](../sinks/raylib/lux_raylib.c) (standalone native `raylib` sink, `make raylib-sink`)

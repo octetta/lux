@@ -10,9 +10,11 @@ Memorialized measurements for **`lux` `v0.1.1`** layered on **`srr` `v0.1.2`** (
 
 | Component | Files | Lines | Notes |
 | :--- | :--- | ---: | :--- |
-| **`lux` Core Library** | `include/lux/{lux.h,lux_srr.h}`, `src/{lux_core.c,lux_srr.c}` | **512** | Zero-alloc router, codecs, 11 opcodes, flow control |
-| **Core & E2E Tests** | `tests/test_lux_core.c` (150), `tests/test_e2e.py` (117) | **267** | Wire round-trip, filter routing, flow state, UDP E2E |
-| **Web Sink + Elixir OTP Relay** | `sinks/web/index.html` (326), `sinks/web/lux_relay.exs` (223) | **549** | HiDPI `<canvas>`, `wheel`/touch, `Srr.Wire`, `Bandit` |
+| **`lux` Core Library** | `include/lux/{lux.h,lux_srr.h}`, `src/{lux_core.c,lux_srr.c}` | **542** | Zero-alloc router, codecs, 11 opcodes, flow control, upward dirty |
+| **Core & E2E Tests** | `tests/test_lux_core.c` (163), `tests/test_e2e.py` (173) | **336** | Wire round-trip, filter routing, flow state, UDP E2E + slow-ACK |
+| **Web Sink + Elixir OTP Relay** | `sinks/web/index.html` (394), `sinks/web/lux_relay.exs` (223) | **617** | HiDPI `<canvas>`, `wheel`/touch, `F1` debug, `Srr.Wire`, `Bandit` |
+| **Standalone Raylib Sink** | `sinks/raylib/lux_raylib.c` | **196** | Optional native `RenderTexture2D` sink (`make raylib-sink`) |
+| **Minimal Non-SID Example** | `examples/hello_meter/hello_meter.c` | **158** | 4 sliders + average meter (`full=233B`, `delta=74B`) |
 | **Shared SID Client Helpers** | `examples/common/sid_client.h` | **107** | `SID_NOTES[24]`, detune/arp math, diff pulse, `IDENTIFY` |
 | **6-Chip SID Console (GUI Engine)** | `examples/sid_console/sid_console.c` | **1,272** | 80 regions, value-diff dirtying, 6-chip cache, `srr_udp` |
 | **80×24 SID TUI** | `examples/sid_tui/sid_tui.c` | **855** | 68 regions, 24-bit SGR, Braille scope, SGR mouse/wheel |
