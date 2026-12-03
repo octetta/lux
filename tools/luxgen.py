@@ -237,7 +237,7 @@ def expand_nodes(nodes: list[dict], env: dict[str, int]) -> list[dict]:
                 if k == "flags":
                     props[k] = list(v)
                 elif isinstance(v, list):
-                    if k in ("tag_a", "tag_b", "value", "msg", "text", "fg", "bg", "scale") and "_idx" in env:
+                    if k in ("tag_a", "tag_b", "value", "msg", "text", "fg", "bg", "scale", "bits") and "_idx" in env:
                         props[k] = subst_str(v[env["_idx"]], env)
                     else:
                         props[k] = [subst_str(x, env) for x in v]
@@ -314,6 +314,7 @@ def layout_node(node: dict, x: int, y: int, w: int, h: int, parent_sym: str, emi
             "text": props.get("text"),
             "fg": props.get("fg"),
             "bg": props.get("bg"),
+            "bits": props.get("bits"),
         })
         next_parent = node["id"]
     else:
@@ -503,6 +504,13 @@ def generate_c_header(emitted: list[dict], source_name: str) -> str:
         for idx, r in enumerate(emitted):
             sep = "," if idx + 1 < len(emitted) else ""
             lines.append(f"    {r.get('bg') if r.get('bg') is not None else '0'}{sep}")
+        lines += ["};"]
+    if any(r.get("bits") is not None for r in emitted):
+        lines += ["", "static const char *REGION_BITS[REGION_COUNT] = {"]
+        for idx, r in enumerate(emitted):
+            sep = "," if idx + 1 < len(emitted) else ""
+            b = r.get("bits")
+            lines.append(f"    {'NULL' if b is None else json.dumps(b)}{sep}")
         lines += ["};"]
     lines += [
         "",

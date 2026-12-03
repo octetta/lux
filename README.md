@@ -65,7 +65,7 @@ lux/
 ├── docs/
 │   ├── ARCHITECTURE.md             # Spatial event model, wire protocol, and evolution diagrams
 │   ├── COMPARISON.md               # Honest comparison vs. LVGL, ImGui, LiveView, Scenic, Tcl/Tk, Win32
-│   ├── METRICS.md                  # Measured LOC, API surface, and wire bandwidth (lux v0.2.2 + srr v0.1.2)
+│   ├── METRICS.md                  # Measured LOC, API surface, and wire bandwidth (lux v0.2.3 + srr v0.1.2)
 │   ├── WRITING_A_SINK.md           # Wire format reference & minimal C/Canvas sink guide
 │   └── assets/lux-logo.svg         # Geometric project logo
 ├── include/lux/

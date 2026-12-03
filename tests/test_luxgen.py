@@ -115,12 +115,15 @@ def test_labels_and_colors():
     canvas 200x60
     col ID_BG (200x60, dirty) {
         label ID_TITLE (h: 16, dirty, text: "HELLO LUX", fg: 11, bg: 8)
+        sep ID_DIV (h: 2, dirty, fg: 5)
+        bitmap ID_ICON (w: 8, h: 8, dirty, fg: 10, bits: "FF818181818181FF")
     }
     """
     res = run_luxgen(src, "--strict")
     assert res.returncode == 0, res.stderr
     assert 'REGION_TEXTS[REGION_COUNT]' in res.stdout and '"HELLO LUX"' in res.stdout
     assert 'REGION_FG[REGION_COUNT]' in res.stdout and 'REGION_BG[REGION_COUNT]' in res.stdout
+    assert 'REGION_BITS[REGION_COUNT]' in res.stdout and '"FF818181818181FF"' in res.stdout
 
 
 def test_repo_examples():

@@ -2,6 +2,14 @@
 
 All notable changes to `lux` are documented in this file.
 
+## [0.2.3] - 2026-12-03
+
+### Added
+- **Bitmaps, Separators, Zones & Inline Text (`tools/delux.html`, `tools/luxgen.py`)**: Added `+bitmap` (`bits:` / `REGION_BITS[]`), `+sep` (divider line), `+zone` (dashed transparent hotspot), `circle` preview, inline double-click text editing, and label text display in the tree.
+
+### Fixed
+- **`delux` TUI View & Ergonomics (`tools/delux.html`)**: Pinned left tree action buttons above the scrollable list, switched canvas rendering to crisp `1px` screen coordinates with `80×24` cell gridlines and `TK_*` support, and fixed `Math.floor()` cell click hit-testing.
+
 ## [0.2.2] - 2026-12-03
 
 ### Added

@@ -40,6 +40,16 @@
       overflow: auto;
       padding: 8px;
     }
+    #treePane {
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    #tree {
+      flex: 1;
+      overflow: auto;
+      min-height: 0;
+    }
     #inspector {
       border-right: 0;
       border-left: 1px solid #2b2d42;
@@ -134,6 +144,9 @@
       <button data-add="vbar">+vbar</button>
       <button data-add="button">+btn</button>
       <button data-add="label">+label</button>
+      <button data-add="bitmap">+bitmap</button>
+      <button data-add="sep">+sep</button>
+      <button data-add="zone">+zone</button>
     </div>
     <div class="row-btns">
       <button id="upBtn">Up</button>
@@ -473,7 +486,7 @@
         const parts = [];
         for (const [k, v] of Object.entries(n.props)) {
           if (k === "flags" || v == null || v === "") continue;
-          const outV = k === "text" ? JSON.stringify(String(v)) : v;
+          const outV = (k === "text" || k === "bits") ? JSON.stringify(String(v)) : v;
           parts.push(`${k}: ${outV}`);
         }
         for (const f of (n.props.flags || [])) parts.push(f);
@@ -527,75 +540,113 @@
 
       stage.width = (maxX - minX + pad * 2) * sx;
       stage.height = (maxY - minY + pad * 2) * sy;
-      ctx.setTransform(sx, 0, 0, sy, 0, 0);
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.fillStyle = "#090b0f";
-      ctx.fillRect(0, 0, maxX - minX + pad * 2, maxY - minY + pad * 2);
+      ctx.fillRect(0, 0, stage.width, stage.height);
 
-      ctx.save();
-      ctx.translate(ox, oy);
+      const cx0 = ox * sx, cy0 = oy * sy, cw0 = doc.w * sx, ch0 = doc.h * sy;
       ctx.fillStyle = PAL[0];
-      ctx.fillRect(0, 0, doc.w, doc.h);
+      ctx.fillRect(cx0, cy0, cw0, ch0);
+
+      if (sx >= 6 && sy >= 6) {
+        ctx.strokeStyle = "rgba(141, 153, 174, 0.08)";
+        ctx.beginPath();
+        for (let gx = 1; gx < doc.w; gx++) { ctx.moveTo(cx0 + gx * sx + 0.5, cy0); ctx.lineTo(cx0 + gx * sx + 0.5, cy0 + ch0); }
+        for (let gy = 1; gy < doc.h; gy++) { ctx.moveTo(cx0, cy0 + gy * sy + 0.5); ctx.lineTo(cx0 + cw0, cy0 + gy * sy + 0.5); }
+        ctx.stroke();
+      }
 
       for (const b of resolvedBoxes) {
-        const k = b.node.kind;
+        const k = b.node.kind, kl = k.toLowerCase();
         const oob = b.x < 0 || b.y < 0 || b.x + b.w > doc.w || b.y + b.h > doc.h;
+        const rx = (ox + b.x) * sx, ry = (oy + b.y) * sy, rw = b.w * sx, rh = b.h * sy;
         if (!b.node.id) {
-          ctx.strokeStyle = oob ? "rgba(224, 122, 95, 0.55)" : "rgba(141, 153, 174, 0.2)";
-          ctx.strokeRect(b.x + 0.5, b.y + 0.5, Math.max(0, b.w - 1), Math.max(0, b.h - 1));
+          ctx.strokeStyle = oob ? "rgba(224, 122, 95, 0.55)" : "rgba(141, 153, 174, 0.22)";
+          ctx.strokeRect(rx + 0.5, ry + 0.5, Math.max(0, rw - 1), Math.max(0, rh - 1));
           continue;
         }
         const fgIdx = b.node.props.fg != null ? (parseInt(b.node.props.fg, 0) & 15) : null;
         const bgIdx = b.node.props.bg != null ? (parseInt(b.node.props.bg, 0) & 15) : null;
-        ctx.fillStyle = bgIdx != null ? PAL[bgIdx] : (k === "panel" ? PAL[0] : PAL[8]);
-        if (k !== "label" || bgIdx != null) ctx.fillRect(b.x, b.y, b.w, b.h);
-        ctx.strokeStyle = oob ? PAL[2] : PAL[5];
-        if (k !== "label") ctx.strokeRect(b.x + 0.5, b.y + 0.5, Math.max(0, b.w - 1), Math.max(0, b.h - 1));
+        const isZone = (kl === "zone");
+        const isSep = (kl === "sep" || kl === "separator");
+        const isPanel = (kl === "panel" || kl.endsWith("_panel"));
+        ctx.fillStyle = bgIdx != null ? PAL[bgIdx] : (isPanel ? PAL[0] : PAL[8]);
+        if (!isZone && !isSep && (kl !== "label" || bgIdx != null)) ctx.fillRect(rx, ry, rw, rh);
+        if (isZone) {
+          ctx.setLineDash([3, 3]);
+          ctx.strokeStyle = oob ? PAL[2] : PAL[12];
+          ctx.strokeRect(rx + 0.5, ry + 0.5, Math.max(0, rw - 1), Math.max(0, rh - 1));
+          ctx.setLineDash([]);
+        } else if (isSep) {
+          ctx.fillStyle = oob ? PAL[2] : (fgIdx != null ? PAL[fgIdx] : PAL[5]);
+          if (rw >= rh) ctx.fillRect(rx, ry + Math.floor(rh / 2), rw, Math.max(1, Math.min(2, rh)));
+          else ctx.fillRect(rx + Math.floor(rw / 2), ry, Math.max(1, Math.min(2, rw)), rh);
+        } else if (kl === "circle") {
+          ctx.strokeStyle = oob ? PAL[2] : (fgIdx != null ? PAL[fgIdx] : PAL[10]);
+          ctx.beginPath();
+          ctx.arc(rx + rw / 2, ry + rh / 2, Math.max(1, Math.min(rw, rh) / 2 - 1), 0, Math.PI * 2);
+          ctx.stroke();
+        } else if (kl !== "label") {
+          ctx.strokeStyle = oob ? PAL[2] : PAL[5];
+          ctx.strokeRect(rx + 0.5, ry + 0.5, Math.max(0, rw - 1), Math.max(0, rh - 1));
+        }
 
         const val = parseInt(b.node.props.value || "0", 0) || 0;
-        if (k === "hbar" || k === "slider") {
+        if (kl === "hbar" || kl.endsWith("_hbar") || kl === "slider") {
           ctx.fillStyle = fgIdx != null ? PAL[fgIdx] : PAL[12];
-          ctx.fillRect(b.x, b.y, Math.round((b.w * val) / 65535), b.h);
-        } else if (k === "vbar" || k === "meter") {
-          const fh = Math.round((b.h * val) / 65535);
+          ctx.fillRect(rx, ry, Math.round((rw * val) / 65535), rh);
+        } else if (kl === "vbar" || kl.endsWith("_vbar") || kl === "meter") {
+          const fh = Math.round((rh * val) / 65535);
           ctx.fillStyle = fgIdx != null ? PAL[fgIdx] : PAL[11];
-          ctx.fillRect(b.x, b.y + b.h - fh, b.w, fh);
+          ctx.fillRect(rx, ry + rh - fh, rw, fh);
+        } else if (kl === "bitmap") {
+          const hex = (b.node.props.bits || "FF81A58181A599FF").replace(/[^0-9a-fA-F]/g, "");
+          const gw = 8, gh = Math.max(1, Math.floor(hex.length / 2));
+          const pxW = Math.max(1, Math.floor(rw / gw)), pxH = Math.max(1, Math.floor(rh / gh));
+          ctx.fillStyle = fgIdx != null ? PAL[fgIdx] : PAL[10];
+          for (let py = 0; py < gh; py++) {
+            const byte = parseInt(hex.slice(py * 2, py * 2 + 2) || "0", 16);
+            for (let px = 0; px < gw; px++) {
+              if ((byte >> (7 - px)) & 1) ctx.fillRect(rx + px * pxW, ry + py * pxH, pxW, pxH);
+            }
+          }
         }
         const txt = b.node.props.text;
         if (txt) {
           const sc = Math.max(1, parseInt(b.node.props.scale || "1", 10) || 1);
           ctx.fillStyle = oob ? PAL[2] : (fgIdx != null ? PAL[fgIdx] : PAL[10]);
-          ctx.font = `bold ${8 * sc}px monospace`;
+          ctx.font = `bold ${8 * sc * Math.min(sx, sy)}px monospace`;
           ctx.textBaseline = "top";
-          ctx.fillText(txt, b.x + 2, b.y + 2, Math.max(4, b.w - 4));
-        } else if (b.w >= 16 && b.h >= 8) {
+          ctx.fillText(txt, rx + 3, ry + 2, Math.max(4, rw - 6));
+        } else if (!isSep && kl !== "bitmap" && rw >= 16 && rh >= 10) {
           ctx.fillStyle = oob ? PAL[2] : (fgIdx != null ? PAL[fgIdx] : PAL[10]);
-          ctx.font = `${Math.max(5, Math.min(8, b.h - 2))}px monospace`;
+          ctx.font = `${Math.max(8, Math.min(10, rh - 3))}px monospace`;
           ctx.textBaseline = "top";
-          const lbl = b.node.id.replace(/^ID_/, "") + (oob ? " [OOB]" : "");
-          ctx.fillText(lbl, b.x + 2, b.y + 1, Math.max(4, b.w - 4));
+          const lbl = b.node.id.replace(/^(ID|TID)_/, "") + (oob ? " [OOB]" : "");
+          ctx.fillText(lbl, rx + 3, ry + 2, Math.max(4, rw - 6));
         }
       }
 
       /* Active canvas boundary */
       ctx.setLineDash([4, 4]);
       ctx.strokeStyle = PAL[6];
-      ctx.strokeRect(0.5, 0.5, Math.max(1, doc.w - 1), Math.max(1, doc.h - 1));
+      ctx.strokeRect(cx0 + 0.5, cy0 + 0.5, Math.max(1, cw0 - 1), Math.max(1, ch0 - 1));
       ctx.setLineDash([]);
 
       const sel = resolvedBoxes.find((b) => b.node === selectedNode);
       if (sel) {
+        const sx0 = (ox + sel.x) * sx, sy0 = (oy + sel.y) * sy, sw0 = sel.w * sx, sh0 = sel.h * sy;
         ctx.strokeStyle = "#ffb703";
         ctx.lineWidth = 1.5;
-        ctx.strokeRect(sel.x + 0.5, sel.y + 0.5, Math.max(1, sel.w - 1), Math.max(1, sel.h - 1));
+        ctx.strokeRect(sx0 + 0.5, sy0 + 0.5, Math.max(1, sw0 - 1), Math.max(1, sh0 - 1));
         ctx.lineWidth = 1;
         ctx.fillStyle = "#ffb703";
-        ctx.fillRect(sel.x + sel.w - 4, sel.y + sel.h - 4, 4, 4);
+        ctx.fillRect(sx0 + sw0 - 5, sy0 + sh0 - 5, 5, 5);
         document.getElementById("modeHint").textContent =
           (sel.parentLayout === "abs" || sel.parentLayout === "stack")
             ? "abs/stack: drag to move (x,y), corner to resize"
             : `${sel.parentLayout}: drag to reorder siblings, corner to resize (w,h)`;
       }
-      ctx.restore();
 
       document.getElementById("canvasW").value = doc.w;
       document.getElementById("canvasH").value = doc.h;
@@ -618,7 +669,7 @@
         const isSel = (n === selectedNode);
         div.className = "tree-item" + (isSel ? " sel" : "");
         div.style.paddingLeft = (6 + depth * 12) + "px";
-        div.textContent = `${n.kind} ${n.id || "(flow)"}`;
+        div.textContent = `${n.kind} ${n.id || "(flow)"}${n.props.text ? ' "' + n.props.text + '"' : ""}`;
         div.onclick = () => { selectedNode = n; renderAll(); el.focus({ preventScroll: true }); };
         el.appendChild(div);
         if (isSel) selDiv = div;
@@ -636,7 +687,7 @@
         ["id", n.id || ""], ["kind", n.kind], ["layout", p.layout || ""],
         ["x", p.x || ""], ["y", p.y || ""], ["w", p.w || ""], ["h", p.h || ""],
         ["flex", p.flex || ""], ["pad", p.pad || ""], ["gap", p.gap || ""], ["cols", p.cols || ""],
-        ["text", p.text || ""], ["scale", p.scale || ""], ["fg", p.fg || ""], ["bg", p.bg || ""],
+        ["text", p.text || ""], ["scale", p.scale || ""], ["fg", p.fg || ""], ["bg", p.bg || ""], ["bits", p.bits || ""],
         ["tag_a", p.tag_a || ""], ["tag_b", p.tag_b || ""], ["value", p.value || ""], ["msg", p.msg || ""]
       ];
       const palHtml = `<hr style="border:0;border-top:1px solid #2b2d42;margin:8px 0">` +
@@ -680,17 +731,18 @@
     function canvasPt(ev) {
       const r = stage.getBoundingClientRect();
       const { ox, oy, sx, sy } = boardOrigin;
-      return [Math.round(((ev.clientX - r.left) / r.width) * (stage.width / sx) - ox),
-              Math.round(((ev.clientY - r.top) / r.height) * (stage.height / sy) - oy)];
+      return [Math.floor(((ev.clientX - r.left) / r.width) * (stage.width / sx) - ox),
+              Math.floor(((ev.clientY - r.top) / r.height) * (stage.height / sy) - oy)];
     }
 
     stage.addEventListener("pointerdown", (ev) => {
       const [px, py] = canvasPt(ev);
+      const cornerTol = Math.max(1, Math.round(6 / boardOrigin.sx));
       for (let i = resolvedBoxes.length - 1; i >= 0; i--) {
         const b = resolvedBoxes[i];
         if (px >= b.x && px < b.x + b.w && py >= b.y && py < b.y + b.h) {
           selectedNode = b.node;
-          const resize = (px >= b.x + b.w - 6 && py >= b.y + b.h - 6);
+          const resize = (px >= b.x + b.w - cornerTol && py >= b.y + b.h - cornerTol);
           dragState = { box: b, startX: px, startY: py, origX: b.x, origY: b.y, origW: b.w, origH: b.h, resize, saved: false };
           stage.setPointerCapture(ev.pointerId);
           renderAll();
@@ -736,6 +788,25 @@
         }
       }
       renderAll();
+    });
+
+    stage.addEventListener("dblclick", (ev) => {
+      const [px, py] = canvasPt(ev);
+      for (let i = resolvedBoxes.length - 1; i >= 0; i--) {
+        const b = resolvedBoxes[i];
+        if (px >= b.x && px < b.x + b.w && py >= b.y && py < b.y + b.h &&
+            (b.node.kind === "label" || b.node.kind === "button" || b.node.props.text != null)) {
+          const next = prompt(`Edit text for ${b.node.id || b.node.kind}:`, b.node.props.text || "");
+          if (next !== null) {
+            pushUndo();
+            if (next === "") delete b.node.props.text;
+            else b.node.props.text = next;
+            selectedNode = b.node;
+            renderAll();
+          }
+          return;
+        }
+      }
     });
 
     stage.addEventListener("pointerup", () => { dragState = null; });
@@ -784,11 +855,21 @@
       btn.onclick = () => {
         pushUndo();
         const k = btn.dataset.add;
-        const isLbl = k === "label";
-        const n = { kind: k, id: CONTAINERS.has(k) ? null : (isLbl ? "ID_LBL_" : "ID_NEW_") + Math.floor(Math.random() * 90 + 10),
-                    props: isLbl ? { w: "96", h: "16", text: "Label", fg: "10", flags: ["dirty"] }
-                                 : { w: "64", h: "24", flags: ["sensitive", "dirty"] },
-                    children: [] };
+        const nId = Math.floor(Math.random() * 90 + 10);
+        let n;
+        if (k === "label") {
+          n = { kind: "label", id: "ID_LBL_" + nId, props: { w: "96", h: "16", text: "Label", fg: "10", flags: ["dirty"] }, children: [] };
+        } else if (k === "bitmap") {
+          n = { kind: "bitmap", id: "ID_BMP_" + nId, props: { w: "16", h: "16", fg: "10", bits: "FF81A58181A599FF", flags: ["dirty"] }, children: [] };
+        } else if (k === "sep") {
+          const inRow = selectedNode && ((selectedNode.props.layout || selectedNode.kind) === "row");
+          n = { kind: "sep", id: "ID_SEP_" + nId, props: inRow ? { w: "2", fg: "5", flags: ["dirty"] } : { h: "2", fg: "5", flags: ["dirty"] }, children: [] };
+        } else if (k === "zone") {
+          n = { kind: "zone", id: "ID_ZONE_" + nId, props: { w: "64", h: "24", flags: ["sensitive"] }, children: [] };
+        } else {
+          n = { kind: k, id: CONTAINERS.has(k) ? null : "ID_NEW_" + nId,
+                props: { w: "64", h: "24", flags: ["sensitive", "dirty"] }, children: [] };
+        }
         (selectedNode || doc.nodes[0]).children.push(n);
         selectedNode = n; renderAll();
       };

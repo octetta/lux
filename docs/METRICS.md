@@ -1,20 +1,20 @@
 # Implementation & Wire Metrics
 
-Memorialized measurements for **`lux` `v0.2.2`** layered on **`srr` `v0.1.2`** (`github.com/octetta/srr`, recorded in [`vendor/srr/SRR_REV`](../vendor/srr/SRR_REV)).
+Memorialized measurements for **`lux` `v0.2.3`** layered on **`srr` `v0.1.2`** (`github.com/octetta/srr`, recorded in [`vendor/srr/SRR_REV`](../vendor/srr/SRR_REV)).
 
 ---
 
 ## 1. Lines of Code (`wc -l`)
 
-### `lux` (`v0.2.2`)
+### `lux` (`v0.2.3`)
 
 | Component | Files | Lines | Notes |
 | :--- | :--- | ---: | :--- |
 | **`lux` Core Library** | `include/lux/{lux.h,lux_srr.h}`, `src/{lux_core.c,lux_srr.c}` | **542** | Zero-alloc router, codecs, 11 opcodes, flow control, upward dirty |
-| **Core, DSL & E2E Tests** | `tests/test_lux_core.c` (163), `test_e2e.py` (173), `test_luxgen.py` (150) | **486** | Wire round-trip, `.lux` DSL, flow state, UDP E2E + slow-ACK |
+| **Core, DSL & E2E Tests** | `tests/test_lux_core.c` (163), `test_e2e.py` (173), `test_luxgen.py` (153) | **489** | Wire round-trip, `.lux` DSL, flow state, UDP E2E + slow-ACK |
 | **Web Sink + Elixir OTP Relay** | `sinks/web/index.html` (394), `sinks/web/lux_relay.exs` (223) | **617** | HiDPI `<canvas>`, `wheel`/touch, `F1` debug, `Srr.Wire`, `Bandit` |
 | **Standalone Raylib Sink** | `sinks/raylib/lux_raylib.c` | **196** | Optional native `RenderTexture2D` sink (`make raylib-sink`) |
-| **Build-time `.lux` Tools** | `tools/luxgen.py` (565), `tools/delux.html` (872) | **1,437** | Zero-dep `.lux` → C compiler + standalone `delux` designer |
+| **Build-time `.lux` Tools** | `tools/luxgen.py` (573), `tools/delux.html` (951) | **1,524** | Zero-dep `.lux` → C compiler + standalone `delux` designer |
 | **Minimal Non-SID Example** | `examples/hello_meter/{hello_meter.c,hello_meter.lux}` (147+13) | **160** | 4 sliders + average meter (`full=233B`, `delta=74B`) |
 | **Shared SID Client Helpers** | `examples/common/sid_client.h` | **107** | `SID_NOTES[24]`, detune/arp math, diff pulse, `IDENTIFY` |
 | **6-Chip SID Console (GUI Engine)** | `examples/sid_console/{sid_console.c,sid_console.lux}` (1,186+101) | **1,287** | 80 regions via `.lux`, value-diff dirtying, 6-chip cache, `srr_udp` |

@@ -4,7 +4,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define LUX_VERSION "0.2.2"
+#define LUX_VERSION "0.2.3"
 
 #ifdef __cplusplus
 extern "C" {
