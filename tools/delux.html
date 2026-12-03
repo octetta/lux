@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8" />
-  <title>lux_builder — Visual .lux Designer</title>
+  <title>delux — Visual .lux Designer</title>
   <style>
     * { box-sizing: border-box; }
     body {
@@ -87,6 +87,7 @@
     }
     .tree-item:hover { background: #1c202b; }
     .tree-item.sel { background: #2b2d42; color: #ffb703; }
+    #tree:focus { outline: 1px solid #3d405b; }
     .field { display: grid; grid-template-columns: 78px 1fr; gap: 6px; margin-bottom: 6px; align-items: center; }
     .flags { display: flex; gap: 8px; margin: 6px 0; flex-wrap: wrap; }
     .flags label { display: flex; align-items: center; gap: 4px; }
@@ -99,7 +100,7 @@
 </head>
 <body>
   <header>
-    <strong>lux_builder</strong>
+    <strong>delux</strong>
     <label>Canvas:
       <select id="presetSize">
         <option value="640x360">640x360 (Web/Raylib)</option>
@@ -142,7 +143,7 @@
       <button id="delBtn">Del</button>
       <button id="undoBtn" title="Ctrl+Z">Undo</button>
     </div>
-    <div id="tree"></div>
+    <div id="tree" tabindex="0"></div>
   </aside>
 
   <main>
@@ -611,16 +612,20 @@
     function renderTree() {
       const el = document.getElementById("tree");
       el.innerHTML = "";
+      let selDiv = null;
       function walk(n, depth) {
         const div = document.createElement("div");
-        div.className = "tree-item" + (n === selectedNode ? " sel" : "");
+        const isSel = (n === selectedNode);
+        div.className = "tree-item" + (isSel ? " sel" : "");
         div.style.paddingLeft = (6 + depth * 12) + "px";
         div.textContent = `${n.kind} ${n.id || "(flow)"}`;
-        div.onclick = () => { selectedNode = n; renderAll(); };
+        div.onclick = () => { selectedNode = n; renderAll(); el.focus({ preventScroll: true }); };
         el.appendChild(div);
+        if (isSel) selDiv = div;
         n.children.forEach((c) => walk(c, depth + 1));
       }
       doc.nodes.forEach((n) => walk(n, 0));
+      if (selDiv) selDiv.scrollIntoView({ block: "nearest" });
     }
 
     function renderInspector() {
@@ -830,8 +835,13 @@
       if (r) { pushUndo(); r[0].splice(r[1], 1); selectedNode = doc.nodes[0] || null; renderAll(); }
     };
     document.getElementById("undoBtn").onclick = undo;
+    function flatNodes(list = doc.nodes, out = []) {
+      for (const n of list) { out.push(n); flatNodes(n.children, out); }
+      return out;
+    }
     window.addEventListener("keydown", (ev) => {
-      if (document.activeElement?.tagName === "TEXTAREA" || document.activeElement?.tagName === "INPUT") return;
+      const tag = document.activeElement?.tagName;
+      if (tag === "TEXTAREA" || tag === "INPUT" || tag === "SELECT") return;
       if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === "z") {
         ev.preventDefault();
         undo();
@@ -841,6 +851,16 @@
       } else if (ev.altKey && ev.key === "ArrowRight") {
         ev.preventDefault();
         moveInto();
+      } else if (!ev.altKey && !ev.ctrlKey && !ev.metaKey && (ev.key === "ArrowUp" || ev.key === "ArrowDown")) {
+        const nodes = flatNodes();
+        if (!nodes.length) return;
+        ev.preventDefault();
+        const idx = nodes.indexOf(selectedNode);
+        const nextIdx = ev.key === "ArrowDown"
+          ? (idx < 0 ? 0 : Math.min(nodes.length - 1, idx + 1))
+          : (idx < 0 ? 0 : Math.max(0, idx - 1));
+        selectedNode = nodes[nextIdx];
+        renderAll();
       }
     });
 

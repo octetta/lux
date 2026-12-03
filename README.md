@@ -48,9 +48,9 @@ Dragging a slider or toggling a voice parameter updates only the dirty region in
    ```
    Open `http://localhost:4000` in a browser (press `F1` to toggle the region/photon debug overlay). Elixir spawns and supervises the engine via an Erlang `Port`, serves `sinks/web/index.html`, upgrades `/ws`, and relays binary `LUX_DIR_INPUT` and `LUX_DIR_DRAW` frames over `srr_udp` (`Srr.Wire`). Play notes by clicking the 2-octave keyboard or typing on `Z–M` (lower octave) and `Q–U` (upper octave).
 
-5. **Designing `.lux` layouts (`tools/luxgen.py` + `tools/lux_builder.html`):**
+5. **Designing `.lux` layouts (`tools/luxgen.py` + `tools/delux.html`):**
    - Author layouts declaratively (`row`, `col`, `grid`, `stack`, `abs`, `repeat`, `msg:`) in `*.lux` files and compile them to static C headers with `python3 tools/luxgen.py --strict layout.lux -o layout_ui.h` (or `--scale 8x15` to scale `80×24` cell layouts to `640×360` pixels).
-   - Or open `tools/lux_builder.html` directly in any browser to visually inspect, drag/reorder, zoom, and export `.lux` layouts.
+   - Or open `tools/delux.html` (**delux**) directly in any browser to visually inspect, drag/reorder, zoom, and export `.lux` layouts.
 
 ---
 
@@ -99,7 +99,7 @@ lux/
 │       └── lux_relay.exs           # Standalone Mix.install (Bandit + WebSockAdapter) relay & supervisor
 ├── tools/
 │   ├── luxgen.py                   # Zero-dep .lux DSL -> C header / JSON compiler (--strict, --scale)
-│   └── lux_builder.html            # Standalone browser visual .lux designer (zoom, Out/Into, labels, palette, undo)
+│   └── delux.html                  # "delux" — standalone browser visual .lux designer (zoom, Out/Into, labels, palette, undo)
 ├── scripts/
 │   └── sync_srr.sh                 # Copies pinned C headers/sources from ../srr without git submodules
 ├── tests/

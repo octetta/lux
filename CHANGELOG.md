@@ -5,13 +5,13 @@ All notable changes to `lux` are documented in this file.
 ## [0.2.2] - 2026-12-03
 
 ### Added
-- **Reparenting, Labels & Palette Editor (`tools/lux_builder.html`)**: Added `Out`/`Into` (`Alt+Left`/`Alt+Right`) container reparenting, `+label` button with `text:`/`scale:`/`fg:`/`bg:` inspector fields, and a 16-swatch `PAL[0..15]` color editor with `lux_emit_palette()` preview.
+- **Reparenting, Labels & Palette Editor (`tools/delux.html`)**: Added `Out`/`Into` (`Alt+Left`/`Alt+Right`) container reparenting, `+label` button with `text:`/`scale:`/`fg:`/`bg:` inspector fields, and a 16-swatch `PAL[0..15]` color editor with `lux_emit_palette()` preview.
 - **Label & Color Metadata (`tools/luxgen.py`, `tests/test_luxgen.py`)**: Added optional `text:`, `fg:`, `bg:`, `scale:` emission (`REGION_TEXTS[]`, `REGION_FG[]`, `REGION_BG[]`) when used, plus `test_labels_and_colors()`.
 
 ## [0.2.1] - 2026-12-03
 
 ### Added
-- **Visual `.lux` Designer (`tools/lux_builder.html`)**: Standalone browser PhAB-lite designer with `.lux` import/export, flow-aware drag/reorder, custom `W×H` canvas sizes, scrollable overscan pasteboard with `[OOB]` highlights, `50%`–`400%` zoom (`Ctrl`/`Cmd+wheel`), and 30-step `Ctrl+Z` undo.
+- **Visual `.lux` Designer (`tools/delux.html`)**: Standalone browser PhAB-lite designer with `.lux` import/export, flow-aware drag/reorder, custom `W×H` canvas sizes, scrollable overscan pasteboard with `[OOB]` highlights, `50%`–`400%` zoom (`Ctrl`/`Cmd+wheel`), and 30-step `Ctrl+Z` undo.
 - **Full `.lux` Adoption & Scaling**: Converted `sid_console` (pure `row`/`col` flow, 80 regions) and `sid_tui` (`80×24` cell layout, 68 regions) to `.lux` files, and added `--scale N|XxY` to `tools/luxgen.py` (e.g. `80×24` → `640×360`).
 - **DSL Unit Tests (`tests/test_luxgen.py`)**: Added automated tests for `row`/`col`/`flex`/`%`/`grid`/`stack`, `msg:`, `--scale`, `--strict`, and all 3 demo `.lux` files (`make test`).
 
