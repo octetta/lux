@@ -2,9 +2,10 @@
 
 All notable changes to `lux` are documented in this file.
 
-## [Unreleased]
+## [0.2.0] - 2026-12-03
 
 ### Added
+- **`.lux` Layout DSL & Codegen (`tools/luxgen.py`)**: Zero-dependency Python 3 layout compiler (`row`, `col`, `grid`, `stack`, `abs`, `repeat`, `%`/`flex`, `align`, `msg:` dispatch enums, `--strict` bounds validation) emitting `static lux_region_t[]` headers with zero runtime bloat; converted `examples/hello_meter/hello_meter.lux`.
 - **Core Polish (`include/lux/lux.h`, `src/lux_core.c`)**: Iterative, cycle-safe `lux_mark_dirty_upward()` plus documented `lux_writer_t` / `lux_end_batch()` and `lux_flow_t` engine-loop contracts.
 - **Expanded E2E Tests (`tests/test_e2e.py`)**: Added `test_hello_meter_and_flow_control()` verifying live `hello_meter` UDP delta (`74 B`) and slow-ACK backpressure.
 - **Web Sink Debug Overlay (`sinks/web/index.html`)**: `F1` toggleable `<canvas id="dbg">` overlay showing region bounds, IDs, byte counts, and last photon/batch stats.

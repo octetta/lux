@@ -16,27 +16,16 @@
 #include <unistd.h>
 
 enum { KIND_PANEL = 0, KIND_SLIDER = 1, KIND_METER = 2 };
-enum { ID_BG = 1, ID_S1 = 10, ID_S2 = 11, ID_S3 = 12, ID_S4 = 13, ID_METER = 20 };
-
-static lux_region_t regions[] = {
-    { ID_BG,    0,   0,   0, 640, 360, LUX_REG_OPAQUE | LUX_REG_DIRTY,    KIND_PANEL,  0, 0, 0 },
-    { ID_S1,    1,  40,  60, 420,  28, LUX_REG_SENSITIVE | LUX_REG_DIRTY, KIND_SLIDER, 0, 0, 16384 },
-    { ID_S2,    1,  40, 110, 420,  28, LUX_REG_SENSITIVE | LUX_REG_DIRTY, KIND_SLIDER, 1, 0, 32768 },
-    { ID_S3,    1,  40, 160, 420,  28, LUX_REG_SENSITIVE | LUX_REG_DIRTY, KIND_SLIDER, 2, 0, 49152 },
-    { ID_S4,    1,  40, 210, 420,  28, LUX_REG_SENSITIVE | LUX_REG_DIRTY, KIND_SLIDER, 3, 0, 24576 },
-    { ID_METER, 1, 520,  60,  64, 178, LUX_REG_DIRTY,                     KIND_METER,  0, 0, 30720 }
-};
-
-#define REGION_COUNT (sizeof(regions) / sizeof(regions[0]))
+#include "hello_meter_ui.h"
 
 static lux_flow_t flow;
 static uint16_t grab_id = 0;
 
 static void update_meter(void) {
     uint32_t sum = 0;
-    for (size_t i = 1; i <= 4; i++) sum += regions[i].value;
-    regions[5].value = (uint16_t)(sum / 4u);
-    regions[5].flags |= LUX_REG_DIRTY;
+    for (size_t i = ID_S1_IDX; i <= ID_S4_IDX; i++) sum += regions[i].value;
+    regions[ID_METER_IDX].value = (uint16_t)(sum / 4u);
+    regions[ID_METER_IDX].flags |= LUX_REG_DIRTY;
 }
 
 static void render_region(lux_writer_t *w, const lux_region_t *r, uint8_t flush) {
@@ -56,7 +45,7 @@ static void render_region(lux_writer_t *w, const lux_region_t *r, uint8_t flush)
 
 static int on_input(lux_region_t *hit, const lux_input_t *in, void *user) {
     (void)user;
-    if (hit->kind != KIND_SLIDER || hit->w <= 0) return LUX_EVT_PASS;
+    if (REGION_MSGS[hit - regions] != MSG_SLIDER || hit->w <= 0) return LUX_EVT_PASS;
     int32_t rel = in->x - hit->x;
     if (rel < 0) rel = 0;
     if (rel > hit->w) rel = hit->w;

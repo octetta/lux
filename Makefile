@@ -59,8 +59,11 @@ $(BUILD)/lux_srr.o: src/lux_srr.c | $(BUILD)
 $(BUILD)/liblux.a: $(LIB_OBJS)
 	$(AR) rcs $@ $^
 
-$(BUILD)/hello_meter: examples/hello_meter/hello_meter.c $(BUILD)/liblux.a $(SRR_NET_SRCS) | $(BUILD)
-	$(CC) $(CFLAGS) $(DEPFLAGS) $(INC) $< $(BUILD)/liblux.a $(SRR_NET_SRCS) -o $@
+$(BUILD)/hello_meter_ui.h: examples/hello_meter/hello_meter.lux tools/luxgen.py | $(BUILD)
+	python3 tools/luxgen.py --strict $< -o $@
+
+$(BUILD)/hello_meter: examples/hello_meter/hello_meter.c $(BUILD)/hello_meter_ui.h $(BUILD)/liblux.a $(SRR_NET_SRCS) | $(BUILD)
+	$(CC) $(CFLAGS) $(DEPFLAGS) $(INC) -I$(BUILD) $< $(BUILD)/liblux.a $(SRR_NET_SRCS) -o $@
 
 $(BUILD)/sid_console: examples/sid_console/sid_console.c $(BUILD)/liblux.a $(SRR_NET_SRCS) | $(BUILD)
 	$(CC) $(CFLAGS) $(DEPFLAGS) $(INC) $< $(BUILD)/liblux.a $(SRR_NET_SRCS) -lm -o $@

@@ -1,0 +1,13 @@
+// Minimal 4-slider + average meter layout (640x360)
+canvas 640x360
+
+panel ID_BG (640x360, opaque, dirty) {
+    row (pad: [60, 56, 122, 40], gap: 60) {
+        col (flex: 1, gap: 22) {
+            repeat 4 as i {
+                slider ID_S{i1} (h: 28, sensitive, dirty, tag_a: {i}, msg: MSG_SLIDER, value: [16384, 32768, 49152, 24576])
+            }
+        }
+        meter ID_METER (w: 64, dirty, value: 30720)
+    }
+}
