@@ -110,6 +110,19 @@ def test_scale():
     assert (regs["ID_BTN"]["x"], regs["ID_BTN"]["y"], regs["ID_BTN"]["w"], regs["ID_BTN"]["h"]) == (112, 0, 56, 15)
 
 
+def test_labels_and_colors():
+    src = """
+    canvas 200x60
+    col ID_BG (200x60, dirty) {
+        label ID_TITLE (h: 16, dirty, text: "HELLO LUX", fg: 11, bg: 8)
+    }
+    """
+    res = run_luxgen(src, "--strict")
+    assert res.returncode == 0, res.stderr
+    assert 'REGION_TEXTS[REGION_COUNT]' in res.stdout and '"HELLO LUX"' in res.stdout
+    assert 'REGION_FG[REGION_COUNT]' in res.stdout and 'REGION_BG[REGION_COUNT]' in res.stdout
+
+
 def test_repo_examples():
     checks = [
         (ROOT / "examples" / "hello_meter" / "hello_meter.lux", 6, []),
@@ -132,5 +145,6 @@ if __name__ == "__main__":
     test_grid_stack_and_transparent_layers()
     test_msg_and_strict_validation()
     test_scale()
+    test_labels_and_colors()
     test_repo_examples()
     print("test_luxgen passed (row/col/flex/% + grid/stack/layers + msg + --scale + --strict + repo examples)")

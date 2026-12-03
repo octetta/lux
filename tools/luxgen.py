@@ -237,7 +237,7 @@ def expand_nodes(nodes: list[dict], env: dict[str, int]) -> list[dict]:
                 if k == "flags":
                     props[k] = list(v)
                 elif isinstance(v, list):
-                    if k in ("tag_a", "tag_b", "value", "msg") and "_idx" in env:
+                    if k in ("tag_a", "tag_b", "value", "msg", "text", "fg", "bg", "scale") and "_idx" in env:
                         props[k] = subst_str(v[env["_idx"]], env)
                     else:
                         props[k] = [subst_str(x, env) for x in v]
@@ -311,6 +311,9 @@ def layout_node(node: dict, x: int, y: int, w: int, h: int, parent_sym: str, emi
             "tag_b": props.get("tag_b", "0"),
             "value": props.get("value", "0"),
             "msg": props.get("msg"),
+            "text": props.get("text"),
+            "fg": props.get("fg"),
+            "bg": props.get("bg"),
         })
         next_parent = node["id"]
     else:
@@ -482,6 +485,24 @@ def generate_c_header(emitted: list[dict], source_name: str) -> str:
         for idx, r in enumerate(emitted):
             sep = "," if idx + 1 < len(emitted) else ""
             lines.append(f"    {r.get('msg') or 'MSG_NONE'}{sep}")
+        lines += ["};"]
+    if any(r.get("text") is not None for r in emitted):
+        lines += ["", "static const char *REGION_TEXTS[REGION_COUNT] = {"]
+        for idx, r in enumerate(emitted):
+            sep = "," if idx + 1 < len(emitted) else ""
+            txt = r.get("text")
+            c_txt = "NULL" if txt is None else json.dumps(txt)
+            lines.append(f"    {c_txt}{sep}")
+        lines += ["};"]
+    if any(r.get("fg") is not None or r.get("bg") is not None for r in emitted):
+        lines += ["", "static const uint8_t REGION_FG[REGION_COUNT] = {"]
+        for idx, r in enumerate(emitted):
+            sep = "," if idx + 1 < len(emitted) else ""
+            lines.append(f"    {r.get('fg') if r.get('fg') is not None else '10'}{sep}")
+        lines += ["};", "", "static const uint8_t REGION_BG[REGION_COUNT] = {"]
+        for idx, r in enumerate(emitted):
+            sep = "," if idx + 1 < len(emitted) else ""
+            lines.append(f"    {r.get('bg') if r.get('bg') is not None else '0'}{sep}")
         lines += ["};"]
     lines += [
         "",

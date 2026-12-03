@@ -2,6 +2,12 @@
 
 All notable changes to `lux` are documented in this file.
 
+## [0.2.2] - 2026-12-03
+
+### Added
+- **Reparenting, Labels & Palette Editor (`tools/lux_builder.html`)**: Added `Out`/`Into` (`Alt+Left`/`Alt+Right`) container reparenting, `+label` button with `text:`/`scale:`/`fg:`/`bg:` inspector fields, and a 16-swatch `PAL[0..15]` color editor with `lux_emit_palette()` preview.
+- **Label & Color Metadata (`tools/luxgen.py`, `tests/test_luxgen.py`)**: Added optional `text:`, `fg:`, `bg:`, `scale:` emission (`REGION_TEXTS[]`, `REGION_FG[]`, `REGION_BG[]`) when used, plus `test_labels_and_colors()`.
+
 ## [0.2.1] - 2026-12-03
 
 ### Added

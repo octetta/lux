@@ -65,7 +65,7 @@ lux/
 ├── docs/
 │   ├── ARCHITECTURE.md             # Spatial event model, wire protocol, and evolution diagrams
 │   ├── COMPARISON.md               # Honest comparison vs. LVGL, ImGui, LiveView, Scenic, Tcl/Tk, Win32
-│   ├── METRICS.md                  # Measured LOC, API surface, and wire bandwidth (lux v0.2.1 + srr v0.1.2)
+│   ├── METRICS.md                  # Measured LOC, API surface, and wire bandwidth (lux v0.2.2 + srr v0.1.2)
 │   ├── WRITING_A_SINK.md           # Wire format reference & minimal C/Canvas sink guide
 │   └── assets/lux-logo.svg         # Geometric project logo
 ├── include/lux/
@@ -99,7 +99,7 @@ lux/
 │       └── lux_relay.exs           # Standalone Mix.install (Bandit + WebSockAdapter) relay & supervisor
 ├── tools/
 │   ├── luxgen.py                   # Zero-dep .lux DSL -> C header / JSON compiler (--strict, --scale)
-│   └── lux_builder.html            # Standalone browser visual .lux designer (zoom, pasteboard, undo)
+│   └── lux_builder.html            # Standalone browser visual .lux designer (zoom, Out/Into, labels, palette, undo)
 ├── scripts/
 │   └── sync_srr.sh                 # Copies pinned C headers/sources from ../srr without git submodules
 ├── tests/
