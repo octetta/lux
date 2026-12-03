@@ -1,0 +1,101 @@
+// 6-Chip / 18-Voice SID Console layout (640x360, pure row/col flow)
+canvas 640x360
+
+panel ID_ROOT (640x360, dirty, pad: 8, gap: 8) {
+    // Top Bar (8, 8, 624x28)
+    panel ID_TOPBAR (h: 28, dirty, layout: row, pad: [5, 8, 5, 54], gap: 6) {
+        chip_sel ID_CHIP_SEL (w: 44, sensitive, dirty)
+        row (w: 94, gap: 4) {
+            arp      ID_ARP        (w: 34, sensitive, dirty)
+            sid_stat ID_SID_STATUS (w: 56, dirty)
+        }
+        row (w: 121, gap: 3) {
+            kbd_voice ID_KBD_V1  (w: 26, sensitive, dirty, tag_b: 0x01, value: 1)
+            kbd_voice ID_KBD_V2  (w: 26, sensitive, dirty, tag_b: 0x02, value: 0)
+            kbd_voice ID_KBD_V3  (w: 26, sensitive, dirty, tag_b: 0x04, value: 0)
+            kbd_voice ID_KBD_ALL (w: 34, sensitive, dirty, tag_b: 0x07, value: 0)
+        }
+        col (w: 11) {}
+        row (w: 156, gap: 112) {
+            preset ID_PRESET_PREV (w: 22, sensitive, dirty, tag_b: 0xFF)
+            preset ID_PRESET_NEXT (w: 22, sensitive, dirty, tag_b: 0x01)
+        }
+        row (w: 106, pad: [0, 0, 0, 2], gap: 6) {
+            get_regs ID_GET_REGS (w: 48, sensitive, dirty)
+            panic    ID_PANIC    (w: 50, sensitive, dirty)
+        }
+    }
+
+    // Middle: 3 Voice Strips + Global Filter/Matrix/Scope (240px tall)
+    row (h: 240, gap: 6) {
+        repeat 3 as v {
+            panel ID_V{v1}_PANEL (w: 138, dirty, pad: [22, 8, 8, 8], gap: 4, tag_a: {v}) {
+                col (h: 30, pad: [0, 0, 3, 0], gap: 5) {
+                    row (h: 11, pad: [0, 0, 0, 30]) {
+                        hbar ID_V{v1}_FREQ (flex: 1, sensitive, dirty, tag_a: {v * 7 + 1}, value: 0x4000)
+                    }
+                    row (h: 11, pad: [0, 0, 0, 30]) {
+                        hbar ID_V{v1}_PW (flex: 1, sensitive, dirty, tag_a: {v * 7 + 3}, value: 0x8000)
+                    }
+                }
+                row (h: 16, gap: 3) {
+                    button ID_V{v1}_TRI (w: 28, sensitive, dirty, tag_a: {v * 7 + 4}, tag_b: 0x10)
+                    button ID_V{v1}_SAW (w: 28, sensitive, dirty, tag_a: {v * 7 + 4}, tag_b: 0x20)
+                    button ID_V{v1}_PUL (w: 28, sensitive, dirty, tag_a: {v * 7 + 4}, tag_b: 0x40)
+                    button ID_V{v1}_NOI (w: 29, sensitive, dirty, tag_a: {v * 7 + 4}, tag_b: 0x80)
+                }
+                row (h: 16, gap: 4) {
+                    button ID_V{v1}_GATE (w: 38, sensitive, dirty, tag_a: {v * 7 + 4}, tag_b: 0x01)
+                    button ID_V{v1}_SYNC (w: 38, sensitive, dirty, tag_a: {v * 7 + 4}, tag_b: 0x02)
+                    button ID_V{v1}_RING (w: 38, sensitive, dirty, tag_a: {v * 7 + 4}, tag_b: 0x04)
+                }
+                col (h: 8) {}
+                row (h: 58, pad: [0, 2, 0, 2], gap: 7) {
+                    vbar ID_V{v1}_ATK (w: 24, sensitive, dirty, tag_a: {v * 7 + 5}, tag_b: 0xF0)
+                    vbar ID_V{v1}_DEC (w: 24, sensitive, dirty, tag_a: {v * 7 + 5}, tag_b: 0x0F)
+                    vbar ID_V{v1}_SUS (w: 24, sensitive, dirty, tag_a: {v * 7 + 6}, tag_b: 0xF0)
+                    vbar ID_V{v1}_REL (w: 24, sensitive, dirty, tag_a: {v * 7 + 6}, tag_b: 0x0F)
+                }
+                adsr ID_V{v1}_ADSR (h: 32, dirty, tag_a: {v})
+                row (h: 11, pad: [0, 0, 0, 30]) {
+                    semi ID_V{v1}_SEMI (flex: 1, sensitive, dirty, tag_a: {v}, value: 32768)
+                }
+                row (h: 11, pad: [0, 0, 0, 30]) {
+                    cent ID_V{v1}_CENT (flex: 1, sensitive, dirty, tag_a: {v}, value: 32768)
+                }
+            }
+        }
+
+        // Right Column: Global Filter, Register Matrix & Scope
+        panel ID_FLT_PANEL (flex: 1, dirty, pad: [22, 8, 8, 8], gap: 5) {
+            row (h: 16, gap: 3) {
+                button ID_FLT_V1 (w: 26, sensitive, dirty, tag_a: 0x17, tag_b: 0x01)
+                button ID_FLT_V2 (w: 26, sensitive, dirty, tag_a: 0x17, tag_b: 0x02)
+                button ID_FLT_V3 (w: 26, sensitive, dirty, tag_a: 0x17, tag_b: 0x04)
+                col (w: 2) {}
+                button ID_FLT_LP (w: 26, sensitive, dirty, tag_a: 0x18, tag_b: 0x10)
+                button ID_FLT_BP (w: 26, sensitive, dirty, tag_a: 0x18, tag_b: 0x20)
+                button ID_FLT_HP (w: 26, sensitive, dirty, tag_a: 0x18, tag_b: 0x40)
+            }
+            col (h: 43, pad: [1, 0, 0, 26], gap: 5) {
+                hbar ID_FLT_FC  (h: 11, sensitive, dirty, tag_a: 0x16)
+                hbar ID_FLT_RES (h: 11, sensitive, dirty, tag_a: 0x17, tag_b: 0xF0)
+                hbar ID_FLT_VOL (h: 11, sensitive, dirty, tag_a: 0x18, tag_b: 0x0F)
+            }
+            col (h: 8) {}
+            hexgrid ID_HEXGRID (h: 78, sensitive, dirty)
+            col (h: 2) {}
+            scope ID_SCOPE (flex: 1, dirty)
+        }
+    }
+
+    // Bottom 2-octave Keyboard + Octave -/+
+    row (flex: 1, gap: 4) {
+        col (w: 44, gap: 2) {
+            oct_btn ID_KBD_OCT_UP  (h: 19, sensitive, dirty, tag_b: 0x01)
+            oct_lbl ID_KBD_OCT_LBL (h: 18, dirty)
+            oct_btn ID_KBD_OCT_DN  (h: 19, sensitive, dirty, tag_b: 0xFF)
+        }
+        kbd ID_KBD (flex: 1, sensitive, dirty)
+    }
+}

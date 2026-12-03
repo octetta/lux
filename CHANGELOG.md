@@ -2,6 +2,13 @@
 
 All notable changes to `lux` are documented in this file.
 
+## [0.2.1] - 2026-12-03
+
+### Added
+- **Visual `.lux` Designer (`tools/lux_builder.html`)**: Standalone browser PhAB-lite designer with `.lux` import/export, flow-aware drag/reorder, custom `W×H` canvas sizes, scrollable overscan pasteboard with `[OOB]` highlights, `50%`–`400%` zoom (`Ctrl`/`Cmd+wheel`), and 30-step `Ctrl+Z` undo.
+- **Full `.lux` Adoption & Scaling**: Converted `sid_console` (pure `row`/`col` flow, 80 regions) and `sid_tui` (`80×24` cell layout, 68 regions) to `.lux` files, and added `--scale N|XxY` to `tools/luxgen.py` (e.g. `80×24` → `640×360`).
+- **DSL Unit Tests (`tests/test_luxgen.py`)**: Added automated tests for `row`/`col`/`flex`/`%`/`grid`/`stack`, `msg:`, `--scale`, `--strict`, and all 3 demo `.lux` files (`make test`).
+
 ## [0.2.0] - 2026-12-03
 
 ### Added

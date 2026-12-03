@@ -31,46 +31,11 @@ enum {
     KIND_SID_STAT = 18
 };
 
-enum {
-    ID_ROOT         = 0x0001,
-    ID_TOPBAR       = 0x0002,
-    ID_PRESET_PREV  = 0x0003,
-    ID_PRESET_NEXT  = 0x0004,
-    ID_PANIC        = 0x0005,
-    ID_KBD_V1       = 0x0006,
-    ID_KBD_V2       = 0x0007,
-    ID_KBD_V3       = 0x0008,
-    ID_KBD_ALL      = 0x0009,
-    ID_GET_REGS     = 0x000A,
-    ID_CHIP_SEL     = 0x000B,
-    ID_ARP          = 0x000C,
-    ID_SID_STATUS   = 0x000D,
-    ID_KBD_OCT_UP   = 0x0051,
-    ID_KBD_OCT_LBL  = 0x0052,
-    ID_KBD_OCT_DN   = 0x0053,
+#include "sid_console_ui.h"
 
-    /* Voice 1..3 base IDs: 0x0010, 0x0020, 0x0030 */
-    ID_V1_PANEL     = 0x0010,
-    ID_V2_PANEL     = 0x0020,
-    ID_V3_PANEL     = 0x0030,
-
-    /* Right column: Filter + Register Matrix + Scope */
-    ID_FLT_PANEL    = 0x0040,
-    ID_FLT_V1       = 0x0041,
-    ID_FLT_V2       = 0x0042,
-    ID_FLT_V3       = 0x0043,
-    ID_FLT_LP       = 0x0044,
-    ID_FLT_BP       = 0x0045,
-    ID_FLT_HP       = 0x0046,
-    ID_FLT_FC       = 0x0047,
-    ID_FLT_RES      = 0x0048,
-    ID_FLT_VOL      = 0x0049,
-    ID_HEXGRID      = 0x004A,
-    ID_SCOPE        = 0x004B,
-
-    /* Bottom 2-octave keyboard */
-    ID_KBD          = 0x0050
-};
+static const uint16_t VOICE_FREQ_IDS[3] = { ID_V1_FREQ, ID_V2_FREQ, ID_V3_FREQ };
+static const uint16_t VOICE_GATE_IDS[3] = { ID_V1_GATE, ID_V2_GATE, ID_V3_GATE };
+static const uint16_t VOICE_ADSR_IDS[3] = { ID_V1_ADSR, ID_V2_ADSR, ID_V3_ADSR };
 
 typedef struct {
     const char *name;
@@ -143,55 +108,6 @@ static uint16_t telem_age_ticks = 0;
 static uint16_t scope_phase = 0;
 static lux_flow_t flow_state;
 static uint8_t  in_flight_ticks = 0;
-
-/* Voice strip layout helper: 3 strips at x = 8, 152, 296 (width 138 each) */
-#define VOICE_REGIONS(v_idx, base_id, x0)     { (base_id) + 0, ID_ROOT,     (x0),       44, 138, 240, LUX_REG_DIRTY, KIND_PANEL,  (v_idx), 0x00, 0 },     { (base_id) + 1, (base_id),   (x0) + 38,  66,  92,  11, LUX_REG_SENSITIVE | LUX_REG_DIRTY, KIND_HBAR,   (uint8_t)((v_idx)*7 + 1), 0x00, 0x4000 },     { (base_id) + 2, (base_id),   (x0) + 38,  82,  92,  11, LUX_REG_SENSITIVE | LUX_REG_DIRTY, KIND_HBAR,   (uint8_t)((v_idx)*7 + 3), 0x00, 0x8000 },     { (base_id) + 3, (base_id),   (x0) + 8,  100,  28,  16, LUX_REG_SENSITIVE | LUX_REG_DIRTY, KIND_BUTTON, (uint8_t)((v_idx)*7 + 4), 0x10, 0 },     { (base_id) + 4, (base_id),   (x0) + 39, 100,  28,  16, LUX_REG_SENSITIVE | LUX_REG_DIRTY, KIND_BUTTON, (uint8_t)((v_idx)*7 + 4), 0x20, 0 },     { (base_id) + 5, (base_id),   (x0) + 70, 100,  28,  16, LUX_REG_SENSITIVE | LUX_REG_DIRTY, KIND_BUTTON, (uint8_t)((v_idx)*7 + 4), 0x40, 0 },     { (base_id) + 6, (base_id),   (x0) + 101,100,  29,  16, LUX_REG_SENSITIVE | LUX_REG_DIRTY, KIND_BUTTON, (uint8_t)((v_idx)*7 + 4), 0x80, 0 },     { (base_id) + 7, (base_id),   (x0) + 8,  120,  38,  16, LUX_REG_SENSITIVE | LUX_REG_DIRTY, KIND_BUTTON, (uint8_t)((v_idx)*7 + 4), 0x01, 0 },     { (base_id) + 8, (base_id),   (x0) + 50, 120,  38,  16, LUX_REG_SENSITIVE | LUX_REG_DIRTY, KIND_BUTTON, (uint8_t)((v_idx)*7 + 4), 0x02, 0 },     { (base_id) + 9, (base_id),   (x0) + 92, 120,  38,  16, LUX_REG_SENSITIVE | LUX_REG_DIRTY, KIND_BUTTON, (uint8_t)((v_idx)*7 + 4), 0x04, 0 },     { (base_id) + 10,(base_id),   (x0) + 10, 152,  24,  58, LUX_REG_SENSITIVE | LUX_REG_DIRTY, KIND_VBAR,   (uint8_t)((v_idx)*7 + 5), 0xF0, 0 },     { (base_id) + 11,(base_id),   (x0) + 41, 152,  24,  58, LUX_REG_SENSITIVE | LUX_REG_DIRTY, KIND_VBAR,   (uint8_t)((v_idx)*7 + 5), 0x0F, 0 },     { (base_id) + 12,(base_id),   (x0) + 72, 152,  24,  58, LUX_REG_SENSITIVE | LUX_REG_DIRTY, KIND_VBAR,   (uint8_t)((v_idx)*7 + 6), 0xF0, 0 },     { (base_id) + 13,(base_id),   (x0) + 103,152,  24,  58, LUX_REG_SENSITIVE | LUX_REG_DIRTY, KIND_VBAR,   (uint8_t)((v_idx)*7 + 6), 0x0F, 0 },     { (base_id) + 14,(base_id),   (x0) + 8,  214, 122,  32, LUX_REG_DIRTY,                     KIND_ADSR,   (v_idx), 0x00, 0 },     { (base_id) + 15,(base_id),   (x0) + 38, 250,  92,  11, LUX_REG_SENSITIVE | LUX_REG_DIRTY, KIND_SEMI,   (v_idx), 0x00, 32768 },     { (base_id) + 16,(base_id),   (x0) + 38, 265,  92,  11, LUX_REG_SENSITIVE | LUX_REG_DIRTY, KIND_CENT,   (v_idx), 0x00, 32768 }
-
-static lux_region_t regions[] = {
-    /* Root & Top Bar */
-    { ID_ROOT,        0x0000,   0,   0, 640, 360, LUX_REG_DIRTY, KIND_PANEL,  0x00, 0x00, 0 },
-    { ID_TOPBAR,      ID_ROOT,  8,   8, 624,  28, LUX_REG_DIRTY, KIND_PANEL,  0x00, 0x00, 0 },
-    { ID_CHIP_SEL,    ID_TOPBAR, 62, 13,  44,  18, LUX_REG_SENSITIVE | LUX_REG_DIRTY, KIND_CHIP_SEL,  0x00, 0x00, 0 },
-    { ID_ARP,         ID_TOPBAR,112, 13,  34,  18, LUX_REG_SENSITIVE | LUX_REG_DIRTY, KIND_ARP,       0x00, 0x00, 0 },
-    { ID_SID_STATUS,  ID_TOPBAR,150, 13,  56,  18, LUX_REG_DIRTY,                     KIND_SID_STAT,  0x00, 0x00, 0 },
-    { ID_KBD_V1,      ID_TOPBAR,212, 13,  26,  18, LUX_REG_SENSITIVE | LUX_REG_DIRTY, KIND_KBD_VOICE, 0x00, 0x01, 1 },
-    { ID_KBD_V2,      ID_TOPBAR,241, 13,  26,  18, LUX_REG_SENSITIVE | LUX_REG_DIRTY, KIND_KBD_VOICE, 0x00, 0x02, 0 },
-    { ID_KBD_V3,      ID_TOPBAR,270, 13,  26,  18, LUX_REG_SENSITIVE | LUX_REG_DIRTY, KIND_KBD_VOICE, 0x00, 0x04, 0 },
-    { ID_KBD_ALL,     ID_TOPBAR,299, 13,  34,  18, LUX_REG_SENSITIVE | LUX_REG_DIRTY, KIND_KBD_VOICE, 0x00, 0x07, 0 },
-    { ID_PRESET_PREV, ID_TOPBAR,356, 13,  22,  18, LUX_REG_SENSITIVE | LUX_REG_DIRTY, KIND_PRESET, 0x00, 0xFF, 0 },
-    { ID_PRESET_NEXT, ID_TOPBAR,490, 13,  22,  18, LUX_REG_SENSITIVE | LUX_REG_DIRTY, KIND_PRESET, 0x00, 0x01, 0 },
-    { ID_GET_REGS,    ID_TOPBAR,520, 13,  48,  18, LUX_REG_SENSITIVE | LUX_REG_DIRTY, KIND_GET_REGS, 0x00, 0x00, 0 },
-    { ID_PANIC,       ID_TOPBAR,574, 13,  50,  18, LUX_REG_SENSITIVE | LUX_REG_DIRTY, KIND_PANIC,  0x00, 0x00, 0 },
-
-    /* Three 7-register Voice Strips */
-    VOICE_REGIONS(0, ID_V1_PANEL,   8),
-    VOICE_REGIONS(1, ID_V2_PANEL, 152),
-    VOICE_REGIONS(2, ID_V3_PANEL, 296),
-
-    /* Right Column: Global Filter, Register Matrix & Scope */
-    { ID_FLT_PANEL, ID_ROOT,      440,  44, 192, 240, LUX_REG_DIRTY, KIND_PANEL,  0x00, 0x00, 0 },
-    { ID_FLT_V1,    ID_FLT_PANEL, 448,  66,  26,  16, LUX_REG_SENSITIVE | LUX_REG_DIRTY, KIND_BUTTON, 0x17, 0x01, 0 },
-    { ID_FLT_V2,    ID_FLT_PANEL, 477,  66,  26,  16, LUX_REG_SENSITIVE | LUX_REG_DIRTY, KIND_BUTTON, 0x17, 0x02, 0 },
-    { ID_FLT_V3,    ID_FLT_PANEL, 506,  66,  26,  16, LUX_REG_SENSITIVE | LUX_REG_DIRTY, KIND_BUTTON, 0x17, 0x04, 0 },
-    { ID_FLT_LP,    ID_FLT_PANEL, 540,  66,  26,  16, LUX_REG_SENSITIVE | LUX_REG_DIRTY, KIND_BUTTON, 0x18, 0x10, 0 },
-    { ID_FLT_BP,    ID_FLT_PANEL, 569,  66,  26,  16, LUX_REG_SENSITIVE | LUX_REG_DIRTY, KIND_BUTTON, 0x18, 0x20, 0 },
-    { ID_FLT_HP,    ID_FLT_PANEL, 598,  66,  26,  16, LUX_REG_SENSITIVE | LUX_REG_DIRTY, KIND_BUTTON, 0x18, 0x40, 0 },
-
-    { ID_FLT_FC,    ID_FLT_PANEL, 474,  88, 150,  11, LUX_REG_SENSITIVE | LUX_REG_DIRTY, KIND_HBAR,   0x16, 0x00, 0 },
-    { ID_FLT_RES,   ID_FLT_PANEL, 474, 104, 150,  11, LUX_REG_SENSITIVE | LUX_REG_DIRTY, KIND_HBAR,   0x17, 0xF0, 0 },
-    { ID_FLT_VOL,   ID_FLT_PANEL, 474, 120, 150,  11, LUX_REG_SENSITIVE | LUX_REG_DIRTY, KIND_HBAR,   0x18, 0x0F, 0 },
-
-    { ID_HEXGRID,   ID_FLT_PANEL, 448, 148, 176,  78, LUX_REG_SENSITIVE | LUX_REG_DIRTY, KIND_HEXGRID,0x00, 0x00, 0 },
-    { ID_SCOPE,     ID_FLT_PANEL, 448, 238, 176,  38, LUX_REG_DIRTY,                     KIND_SCOPE,  0x00, 0x00, 0 },
-
-    /* Bottom 2-octave Keyboard + Octave -/+ */
-    { ID_KBD_OCT_UP,  ID_ROOT,        8, 292,  44,  19, LUX_REG_SENSITIVE | LUX_REG_DIRTY, KIND_OCT_BTN, 0x00, 0x01, 0 },
-    { ID_KBD_OCT_LBL, ID_ROOT,        8, 313,  44,  18, LUX_REG_DIRTY,                     KIND_OCT_LBL, 0x00, 0x00, 0 },
-    { ID_KBD_OCT_DN,  ID_ROOT,        8, 333,  44,  19, LUX_REG_SENSITIVE | LUX_REG_DIRTY, KIND_OCT_BTN, 0x00, 0xFF, 0 },
-    { ID_KBD,         ID_ROOT,       56, 292, 576,  60, LUX_REG_SENSITIVE | LUX_REG_DIRTY, KIND_KBD,     0x00, 0x00, 0 }
-};
-
-#define REGION_COUNT (sizeof(regions) / sizeof(regions[0]))
 
 static lux_region_t *find_region(uint16_t id) {
     for (size_t i = 0; i < REGION_COUNT; i++) {
@@ -661,14 +577,12 @@ static uint16_t note_freq_for_voice(int8_t semi, int v) {
 }
 
 static void trigger_note(int8_t semi) {
-    static const uint16_t VOICE_PANELS[3] = { ID_V1_PANEL, ID_V2_PANEL, ID_V3_PANEL };
-
     if (semi < 0 || semi >= 24) {
         active_note = -1;
         for (int v = 0; v < 3; v++) {
             if (kbd_voice_mask & (1u << v)) {
                 sid_regs[v * 7 + 4] &= (uint8_t)~0x01u;
-                mark_dirty((uint16_t)(VOICE_PANELS[v] + 7));
+                mark_dirty(VOICE_GATE_IDS[v]);
             }
         }
         sync_regions_from_regs();
@@ -684,8 +598,8 @@ static void trigger_note(int8_t semi) {
             sid_regs[base + 0] = (uint8_t)(f & 0xFFu);
             sid_regs[base + 1] = (uint8_t)(f >> 8);
             sid_regs[base + 4] |= 0x01u;
-            mark_dirty((uint16_t)(VOICE_PANELS[v] + 1));
-            mark_dirty((uint16_t)(VOICE_PANELS[v] + 7));
+            mark_dirty(VOICE_FREQ_IDS[v]);
+            mark_dirty(VOICE_GATE_IDS[v]);
         }
     }
     sync_regions_from_regs();
@@ -826,7 +740,7 @@ static int on_region_input(lux_region_t *hit, const lux_input_t *in, void *user)
             sid_regs[base + 0] = (uint8_t)(f & 0xFFu);
             sid_regs[base + 1] = (uint8_t)(f >> 8);
             sync_regions_from_regs();
-            mark_dirty((uint16_t)(hit->parent_id + 1));
+            mark_dirty(VOICE_FREQ_IDS[v]);
             mark_dirty(ID_HEXGRID);
         }
         return LUX_EVT_CONSUMED;
@@ -842,7 +756,7 @@ static int on_region_input(lux_region_t *hit, const lux_input_t *in, void *user)
             sid_regs[hit->tag_a] = (uint8_t)((sid_regs[hit->tag_a] & 0xF0u) | nib);
         }
         hit->flags |= LUX_REG_DIRTY;
-        mark_dirty((uint16_t)(hit->parent_id + 14));
+        if (hit->tag_a / 7u < 3u) mark_dirty(VOICE_ADSR_IDS[hit->tag_a / 7u]);
         mark_dirty(ID_HEXGRID);
         return LUX_EVT_CONSUMED;
     } else if (hit->kind == KIND_BUTTON && in->type == LUX_IN_POINTER_DOWN) {
@@ -913,8 +827,8 @@ static void nudge_region_slider(lux_region_t *hit, int dir) {
             hit->value = (uint16_t)(val * 257u);
         }
         hit->flags |= LUX_REG_DIRTY;
-        if (hit->kind == KIND_VBAR) {
-            mark_dirty((uint16_t)(hit->parent_id + 14));
+        if (hit->kind == KIND_VBAR && (hit->tag_a / 7u < 3u)) {
+            mark_dirty(VOICE_ADSR_IDS[hit->tag_a / 7u]);
         }
         mark_dirty(ID_HEXGRID);
         mark_dirty(ID_SCOPE);
@@ -940,7 +854,7 @@ static void nudge_region_slider(lux_region_t *hit, int dir) {
             sid_regs[base + 0] = (uint8_t)(f & 0xFFu);
             sid_regs[base + 1] = (uint8_t)(f >> 8);
             sync_regions_from_regs();
-            mark_dirty((uint16_t)(hit->parent_id + 1));
+            mark_dirty(VOICE_FREQ_IDS[v]);
             mark_dirty(ID_HEXGRID);
         }
     }

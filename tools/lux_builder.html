@@ -1,0 +1,776 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>lux_builder — Visual .lux Designer</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: #0b0d10;
+      color: #edf2f4;
+      font: 12px/1.4 monospace;
+      display: grid;
+      grid-template-columns: 240px 1fr 300px;
+      grid-template-rows: 42px 1fr 190px;
+      height: 100vh;
+    }
+    header {
+      grid-column: 1 / -1;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 0 12px;
+      background: #161922;
+      border-bottom: 1px solid #2b2d42;
+    }
+    header strong { color: #ffb703; font-size: 14px; }
+    button, select, input {
+      background: #2b2d42;
+      color: #edf2f4;
+      border: 1px solid #3d405b;
+      padding: 4px 8px;
+      font: inherit;
+      border-radius: 3px;
+    }
+    button:hover { border-color: #5fa8d3; cursor: pointer; }
+    aside {
+      background: #111317;
+      border-right: 1px solid #2b2d42;
+      overflow: auto;
+      padding: 8px;
+    }
+    #inspector {
+      border-right: 0;
+      border-left: 1px solid #2b2d42;
+    }
+    main {
+      display: flex;
+      align-items: flex-start;
+      justify-content: flex-start;
+      background: #0d0f14;
+      overflow: auto;
+      padding: 16px;
+    }
+    canvas {
+      border: 1px solid #3d405b;
+      background: #111317;
+      cursor: crosshair;
+      image-rendering: pixelated;
+    }
+    footer {
+      grid-column: 1 / -1;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      padding: 8px;
+      background: #111317;
+      border-top: 1px solid #2b2d42;
+    }
+    textarea {
+      width: 100%;
+      height: 100%;
+      background: #0b0d10;
+      color: #81b29a;
+      border: 1px solid #2b2d42;
+      font: 11px/1.35 monospace;
+      padding: 6px;
+      resize: none;
+    }
+    .tree-item {
+      padding: 3px 6px;
+      border-radius: 3px;
+      cursor: pointer;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .tree-item:hover { background: #1c202b; }
+    .tree-item.sel { background: #2b2d42; color: #ffb703; }
+    .field { display: grid; grid-template-columns: 78px 1fr; gap: 6px; margin-bottom: 6px; align-items: center; }
+    .flags { display: flex; gap: 8px; margin: 6px 0; flex-wrap: wrap; }
+    .flags label { display: flex; align-items: center; gap: 4px; }
+    .row-btns { display: flex; gap: 4px; flex-wrap: wrap; margin-bottom: 8px; }
+    .muted { color: #8d99ae; font-size: 11px; }
+  </style>
+</head>
+<body>
+  <header>
+    <strong>lux_builder</strong>
+    <label>Canvas:
+      <select id="presetSize">
+        <option value="640x360">640x360 (Web/Raylib)</option>
+        <option value="80x24">80x24 (TUI Cells)</option>
+        <option value="128x64">128x64 (OLED)</option>
+        <option value="800x480">800x480 (TFT)</option>
+        <option value="custom">Custom</option>
+      </select>
+    </label>
+    <input id="canvasW" type="number" value="640" min="16" max="4096" style="width:58px" title="Canvas width" />
+    <span>x</span>
+    <input id="canvasH" type="number" value="360" min="8" max="4096" style="width:58px" title="Canvas height" />
+    <label>Snap: <input id="snapInput" type="number" value="4" min="1" max="32" style="width:52px" /></label>
+    <button id="zoomOutBtn" title="Zoom out">-</button>
+    <span id="zoomLbl" style="min-width:40px;text-align:center">100%</span>
+    <button id="zoomInBtn" title="Zoom in">+</button>
+    <button id="zoomResetBtn" title="Reset zoom">1:1</button>
+    <input type="file" id="fileInput" accept=".lux,.txt" style="display:none" />
+    <button id="openBtn">Open .lux</button>
+    <button id="importBtn">Load from .lux Box</button>
+    <button id="downloadBtn">Download .lux</button>
+    <span class="muted" id="modeHint">Flow containers reorder; abs/stack drag (x,y)</span>
+  </header>
+
+  <aside id="treePane">
+    <div class="row-btns">
+      <button data-add="panel">+panel</button>
+      <button data-add="row">+row</button>
+      <button data-add="col">+col</button>
+      <button data-add="hbar">+hbar</button>
+      <button data-add="vbar">+vbar</button>
+      <button data-add="button">+btn</button>
+    </div>
+    <div class="row-btns">
+      <button id="upBtn">Move Up</button>
+      <button id="dnBtn">Move Down</button>
+      <button id="delBtn">Delete</button>
+      <button id="undoBtn" title="Ctrl+Z">Undo</button>
+    </div>
+    <div id="tree"></div>
+  </aside>
+
+  <main>
+    <canvas id="stage" width="640" height="360"></canvas>
+  </main>
+
+  <aside id="inspector">
+    <div id="inspBody" class="muted">Select a node in the tree or canvas.</div>
+  </aside>
+
+  <footer>
+    <textarea id="luxOut" spellcheck="false" title=".lux source"></textarea>
+    <textarea id="cOut" readonly spellcheck="false" title="Resolved C lux_region_t[] preview"></textarea>
+  </footer>
+
+  <script>
+    const PAL = [
+      "#111317", "#f4f1de", "#e07a5f", "#81b29a",
+      "#f2cc8f", "#3d405b", "#5fa8d3", "#bc4749",
+      "#2b2d42", "#8d99ae", "#edf2f4", "#ffb703",
+      "#06d6a0", "#118ab2", "#ef476f", "#073b4c"
+    ];
+    const CONTAINERS = new Set(["row", "col", "stack", "grid", "abs"]);
+    const FLAGS = ["sensitive", "opaque", "dirty"];
+
+    let doc = {
+      w: 640,
+      h: 360,
+      nodes: [
+        {
+          kind: "panel", id: "ID_BG", props: { w: "640", h: "360", flags: ["opaque", "dirty"], layout: "row", pad: "[60, 56, 122, 40]", gap: "60" },
+          children: [
+            {
+              kind: "col", id: null, props: { flex: "1", gap: "22", flags: [] },
+              children: [
+                { kind: "hbar", id: "ID_S1", props: { h: "28", flags: ["sensitive", "dirty"], tag_a: "0", value: "16384", msg: "MSG_SLIDER" }, children: [] },
+                { kind: "hbar", id: "ID_S2", props: { h: "28", flags: ["sensitive", "dirty"], tag_a: "1", value: "32768", msg: "MSG_SLIDER" }, children: [] },
+                { kind: "hbar", id: "ID_S3", props: { h: "28", flags: ["sensitive", "dirty"], tag_a: "2", value: "49152", msg: "MSG_SLIDER" }, children: [] },
+                { kind: "hbar", id: "ID_S4", props: { h: "28", flags: ["sensitive", "dirty"], tag_a: "3", value: "24576", msg: "MSG_SLIDER" }, children: [] }
+              ]
+            },
+            { kind: "vbar", id: "ID_METER", props: { w: "64", flags: ["dirty"], value: "30720" }, children: [] }
+          ]
+        }
+      ]
+    };
+
+    let selectedNode = doc.nodes[0];
+    let resolvedBoxes = [];
+    let dragState = null;
+    let zoom = 1;
+    let boardOrigin = { ox: 24, oy: 24, sx: 1, sy: 1 };
+    const undoStack = [];
+
+    function pushUndo() {
+      undoStack.push(JSON.stringify(doc));
+      if (undoStack.length > 30) undoStack.shift();
+    }
+
+    function undo() {
+      if (!undoStack.length) return;
+      doc = JSON.parse(undoStack.pop());
+      selectedNode = doc.nodes[0] || null;
+      renderAll();
+    }
+
+    const stage = document.getElementById("stage");
+    const ctx = stage.getContext("2d");
+
+    function canvasScale() {
+      if (doc.w <= 80 && doc.h <= 24) return [8 * zoom, 15 * zoom];
+      if (doc.w <= 128) return [5 * zoom, 5 * zoom];
+      return [zoom, zoom];
+    }
+
+    function setZoom(z) {
+      zoom = Math.max(0.5, Math.min(4, Math.round(z * 4) / 4));
+      document.getElementById("zoomLbl").textContent = Math.round(zoom * 100) + "%";
+      renderAll();
+    }
+
+    function tokenizeLux(src) {
+      const toks = [];
+      let i = 0, n = src.length;
+      while (i < n) {
+        const c = src[i];
+        if (/\s/.test(c)) { i++; }
+        else if (src.slice(i, i + 2) === "//") { const nl = src.indexOf("\n", i); i = nl < 0 ? n : nl + 1; }
+        else if (src.slice(i, i + 2) === "/*") { const end = src.indexOf("*/", i + 2); i = end < 0 ? n : end + 2; }
+        else if ("(){}[]:,".includes(c)) { toks.push([c, c]); i++; }
+        else {
+          let s = i;
+          while (i < n && !/\s/.test(src[i]) && !"()[]:,".includes(src[i])) {
+            if (src[i] === "{") {
+              if (i === s) break;
+              const end = src.indexOf("}", i);
+              if (end < 0) break;
+              i = end + 1;
+            } else if (src[i] === "}") break;
+            else i++;
+          }
+          if (i === s) { toks.push([c, c]); i++; }
+          else toks.push(["WORD", src.slice(s, i)]);
+        }
+      }
+      return toks;
+    }
+
+    function parseLux(src) {
+      const toks = tokenizeLux(src);
+      let pos = 0;
+      const peek = () => toks[pos] || null;
+      const next = () => toks[pos++];
+      const expect = (k) => { const t = next(); if (!t || t[0] !== k) throw new Error(`Expected ${k}`); return t[1]; };
+
+      function parseScalar() {
+        if (peek() && peek()[0] === "{") {
+          next();
+          const parts = [];
+          while (peek() && peek()[0] !== "}") parts.push(next()[1]);
+          expect("}");
+          return "{" + parts.join(" ") + "}";
+        }
+        return next()[1];
+      }
+
+      function parseVal() {
+        if (peek() && peek()[0] === "[") {
+          next();
+          const items = [];
+          while (peek() && peek()[0] !== "]") {
+            items.push(parseScalar());
+            if (peek() && peek()[0] === ",") next();
+          }
+          expect("]");
+          return "[" + items.join(", ") + "]";
+        }
+        return parseScalar();
+      }
+
+      function parseStmt() {
+        if (peek() && peek()[1] === "repeat") {
+          next();
+          const count = parseInt(next()[1], 0);
+          next(); // as
+          const varName = next()[1];
+          expect("{");
+          const body = [];
+          while (peek() && peek()[0] !== "}") body.push(parseStmt());
+          expect("}");
+          return { repeat: true, count, varName, body };
+        }
+        const kind = next()[1];
+        let id = null;
+        if (peek() && peek()[0] === "WORD") id = next()[1];
+        const props = { flags: [] };
+        if (peek() && peek()[0] === "(") {
+          next();
+          while (peek() && peek()[0] !== ")") {
+            const k = next()[1];
+            if (peek() && peek()[0] === ":") { next(); props[k] = parseVal(); }
+            else if (/^\d+x\d+$/.test(k)) { const [w, h] = k.split("x"); props.w = w; props.h = h; }
+            else if (FLAGS.includes(k)) props.flags.push(k);
+            if (peek() && peek()[0] === ",") next();
+          }
+          expect(")");
+        }
+        const children = [];
+        if (peek() && peek()[0] === "{") {
+          next();
+          while (peek() && peek()[0] !== "}") children.push(parseStmt());
+          expect("}");
+        }
+        return { kind, id, props, children };
+      }
+
+      function expand(list, env) {
+        const out = [];
+        const sub = (s) => typeof s === "string" ? s.replace(/\{([^}]+)\}/g, (_, e) => {
+          const expr = e.replace(/\b([a-zA-Z_]\w*)\b/g, (m) => (m in env ? env[m] : m));
+          return String(Math.trunc(Function(`"use strict"; return (${expr});`)()));
+        }) : s;
+        for (const n of list) {
+          if (n.repeat) {
+            for (let i = 0; i < n.count; i++) {
+              out.push(...expand(n.body, { ...env, [n.varName]: i, [n.varName + "1"]: i + 1, _idx: i }));
+            }
+          } else {
+            const p = { flags: [...(n.props.flags || [])] };
+            for (const [k, v] of Object.entries(n.props)) {
+              if (k === "flags") continue;
+              if (typeof v === "string" && v.startsWith("[") && "_idx" in env && ["tag_a", "tag_b", "value", "msg"].includes(k)) {
+                const arr = v.slice(1, -1).split(",").map((x) => x.trim());
+                p[k] = sub(arr[env._idx]);
+              } else p[k] = sub(v);
+            }
+            out.push({ kind: n.kind, id: n.id ? sub(n.id) : null, props: p, children: expand(n.children, env) });
+          }
+        }
+        return out;
+      }
+
+      let w = 640, h = 360;
+      const nodes = [];
+      while (peek()) {
+        if (peek()[1] === "canvas") { next(); const [cw, ch] = next()[1].split("x"); w = +cw; h = +ch; }
+        else nodes.push(parseStmt());
+      }
+      return { w, h, nodes: expand(nodes, {}) };
+    }
+
+    function parseDim(v, span) {
+      if (v == null || v === "") return null;
+      const s = String(v).trim();
+      return s.endsWith("%") ? Math.trunc((span * parseInt(s, 10)) / 100) : parseInt(s, 0);
+    }
+
+    function parsePad(v) {
+      if (!v) return [0, 0, 0, 0];
+      const s = String(v).trim();
+      if (s.startsWith("[")) {
+        const a = s.slice(1, -1).split(",").map((x) => parseInt(x.trim(), 0));
+        return a.length === 2 ? [a[0], a[1], a[0], a[1]] : a;
+      }
+      const p = parseInt(s, 0);
+      return [p, p, p, p];
+    }
+
+    function parseGap(v) {
+      if (!v) return [0, 0];
+      const s = String(v).trim();
+      if (s.startsWith("[")) {
+        const a = s.slice(1, -1).split(",").map((x) => parseInt(x.trim(), 0));
+        return [a[0], a[1]];
+      }
+      const g = parseInt(s, 0);
+      return [g, g];
+    }
+
+    function resolveLayout(nodes, cw, ch) {
+      const boxes = [];
+      function walk(node, x, y, w, h, parentNode, parentLayout) {
+        const p = node.props;
+        const layout = p.layout || (CONTAINERS.has(node.kind) ? node.kind : "col");
+        boxes.push({ node, x, y, w, h, parentNode, parentLayout, layout });
+        if (!node.children.length) return;
+
+        const [pt, pr, pb, pl] = parsePad(p.pad);
+        const ix = x + pl, iy = y + pt;
+        const iw = Math.max(0, w - pl - pr), ih = Math.max(0, h - pt - pb);
+        const [gx, gy] = parseGap(p.gap);
+
+        if (layout === "stack" || layout === "abs") {
+          for (const chNode of node.children) {
+            const cp = chNode.props;
+            const cx = ix + (parseDim(cp.x, iw) || 0);
+            const cy = iy + (parseDim(cp.y, ih) || 0);
+            const cw2 = parseDim(cp.w, iw);
+            const ch2 = parseDim(cp.h, ih);
+            walk(chNode, cx, cy, cw2 ?? iw, ch2 ?? ih, node, layout);
+          }
+          return;
+        }
+        if (layout === "grid") {
+          const cols = Math.max(1, parseInt(p.cols || "1", 10));
+          const rows = p.rows ? parseInt(p.rows, 10) : Math.ceil(node.children.length / cols);
+          const cellW = Math.trunc(Math.max(0, iw - gx * (cols - 1)) / cols);
+          const cellH = Math.trunc(Math.max(0, ih - gy * (rows - 1)) / Math.max(1, rows));
+          node.children.forEach((chNode, idx) => {
+            const cp = chNode.props;
+            const col = idx % cols, row = Math.trunc(idx / cols);
+            walk(chNode, ix + col * (cellW + gx), iy + row * (cellH + gy),
+                 parseDim(cp.w, cellW) ?? cellW, parseDim(cp.h, cellH) ?? cellH, node, layout);
+          });
+          return;
+        }
+
+        const isRow = layout === "row";
+        const mainSpan = isRow ? iw : ih, crossSpan = isRow ? ih : iw;
+        const gap = isRow ? gx : gy, mainK = isRow ? "w" : "h", crossK = isRow ? "h" : "w";
+        let fixedSum = 0, flexSum = 0;
+        const sizes = node.children.map((chNode) => {
+          const cp = chNode.props;
+          let f = parseInt(cp.flex || "0", 10);
+          const d = parseDim(cp[mainK], mainSpan);
+          if (f === 0 && d == null) f = 1;
+          if (f > 0) { flexSum += f; return ["flex", f]; }
+          fixedSum += d;
+          return ["fixed", d];
+        });
+        const rem = Math.max(0, mainSpan - fixedSum - gap * Math.max(0, node.children.length - 1));
+        let cur = isRow ? ix : iy;
+        node.children.forEach((chNode, idx) => {
+          const [mode, val] = sizes[idx];
+          const cp = chNode.props;
+          const msz = mode === "flex" ? Math.trunc((rem * val) / flexSum) : val;
+          const csz = parseDim(cp[crossK], crossSpan) ?? crossSpan;
+          let coff = 0;
+          if (p.align === "center") coff = Math.trunc((crossSpan - csz) / 2);
+          else if (p.align === "end") coff = crossSpan - csz;
+          if (isRow) walk(chNode, cur, iy + coff, msz, csz, node, layout);
+          else walk(chNode, ix + coff, cur, csz, msz, node, layout);
+          cur += msz + gap;
+        });
+      }
+
+      for (const n of nodes) {
+        const np = n.props;
+        walk(n, parseDim(np.x, cw) || 0, parseDim(np.y, ch) || 0,
+             parseDim(np.w, cw) ?? cw, parseDim(np.h, ch) ?? ch, null, "abs");
+      }
+      return boxes;
+    }
+
+    function formatLux(d) {
+      const lines = [`canvas ${d.w}x${d.h}`, ""];
+      function emit(n, indent) {
+        const pad = "    ".repeat(indent);
+        const parts = [];
+        for (const [k, v] of Object.entries(n.props)) {
+          if (k === "flags" || v == null || v === "") continue;
+          parts.push(`${k}: ${v}`);
+        }
+        for (const f of (n.props.flags || [])) parts.push(f);
+        const head = pad + n.kind + (n.id ? " " + n.id : "") + (parts.length ? ` (${parts.join(", ")})` : "");
+        if (!n.children.length) { lines.push(head); return; }
+        lines.push(head + " {");
+        n.children.forEach((c) => emit(c, indent + 1));
+        lines.push(pad + "}");
+      }
+      d.nodes.forEach((n) => emit(n, 0));
+      return lines.join("\n") + "\n";
+    }
+
+    function formatC(boxes) {
+      const emitted = boxes.filter((b) => b.node.id);
+      const idRows = emitted.map((b, i) => `    ${b.node.id}${i === 0 ? " = 1" : ""}`).join(",\n");
+      const regRows = emitted.map((b) => {
+        const flags = b.node.props.flags?.length
+          ? b.node.props.flags.map((f) => "LUX_REG_" + f.toUpperCase()).join(" | ")
+          : "0";
+        const k = b.node.kind.startsWith("KIND_") || b.node.kind.startsWith("TK_")
+          ? b.node.kind : "KIND_" + b.node.kind.toUpperCase();
+        const pid = b.parentNode?.id || "0";
+        return `    { ${b.node.id}, ${pid}, ${b.x}, ${b.y}, ${b.w}, ${b.h}, ${flags}, ${k}, ${b.node.props.tag_a || 0}, ${b.node.props.tag_b || 0}, ${b.node.props.value || 0} }`;
+      }).join(",\n");
+      return `enum {\n${idRows}\n};\n\nstatic lux_region_t regions[] = {\n${regRows}\n};`;
+    }
+
+    function renderAll() {
+      const [sx, sy] = canvasScale();
+      resolvedBoxes = resolveLayout(doc.nodes, doc.w, doc.h);
+
+      let minX = 0, minY = 0, maxX = doc.w, maxY = doc.h;
+      for (const b of resolvedBoxes) {
+        if (b.x < minX) minX = b.x;
+        if (b.y < minY) minY = b.y;
+        if (b.x + b.w > maxX) maxX = b.x + b.w;
+        if (b.y + b.h > maxY) maxY = b.y + b.h;
+      }
+      const pad = doc.w <= 128 ? 16 : 64;
+      const ox = pad - minX, oy = pad - minY;
+      boardOrigin = { ox, oy, sx, sy };
+
+      stage.width = (maxX - minX + pad * 2) * sx;
+      stage.height = (maxY - minY + pad * 2) * sy;
+      ctx.setTransform(sx, 0, 0, sy, 0, 0);
+      ctx.fillStyle = "#090b0f";
+      ctx.fillRect(0, 0, maxX - minX + pad * 2, maxY - minY + pad * 2);
+
+      ctx.save();
+      ctx.translate(ox, oy);
+      ctx.fillStyle = PAL[0];
+      ctx.fillRect(0, 0, doc.w, doc.h);
+
+      for (const b of resolvedBoxes) {
+        const k = b.node.kind;
+        const oob = b.x < 0 || b.y < 0 || b.x + b.w > doc.w || b.y + b.h > doc.h;
+        if (!b.node.id) {
+          ctx.strokeStyle = oob ? "rgba(224, 122, 95, 0.55)" : "rgba(141, 153, 174, 0.2)";
+          ctx.strokeRect(b.x + 0.5, b.y + 0.5, Math.max(0, b.w - 1), Math.max(0, b.h - 1));
+          continue;
+        }
+        ctx.fillStyle = PAL[8];
+        if (k === "panel") ctx.fillStyle = PAL[0];
+        ctx.fillRect(b.x, b.y, b.w, b.h);
+        ctx.strokeStyle = oob ? PAL[2] : PAL[5];
+        ctx.strokeRect(b.x + 0.5, b.y + 0.5, Math.max(0, b.w - 1), Math.max(0, b.h - 1));
+
+        const val = parseInt(b.node.props.value || "0", 0) || 0;
+        if (k === "hbar" || k === "slider") {
+          ctx.fillStyle = PAL[12];
+          ctx.fillRect(b.x, b.y, Math.round((b.w * val) / 65535), b.h);
+        } else if (k === "vbar" || k === "meter") {
+          const fh = Math.round((b.h * val) / 65535);
+          ctx.fillStyle = PAL[11];
+          ctx.fillRect(b.x, b.y + b.h - fh, b.w, fh);
+        }
+        if (b.w >= 16 && b.h >= 8) {
+          ctx.fillStyle = oob ? PAL[2] : PAL[10];
+          ctx.font = `${Math.max(5, Math.min(8, b.h - 2))}px monospace`;
+          ctx.textBaseline = "top";
+          const lbl = b.node.id.replace(/^ID_/, "") + (oob ? " [OOB]" : "");
+          ctx.fillText(lbl, b.x + 2, b.y + 1, Math.max(4, b.w - 4));
+        }
+      }
+
+      /* Active canvas boundary */
+      ctx.setLineDash([4, 4]);
+      ctx.strokeStyle = PAL[6];
+      ctx.strokeRect(0.5, 0.5, Math.max(1, doc.w - 1), Math.max(1, doc.h - 1));
+      ctx.setLineDash([]);
+
+      const sel = resolvedBoxes.find((b) => b.node === selectedNode);
+      if (sel) {
+        ctx.strokeStyle = "#ffb703";
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(sel.x + 0.5, sel.y + 0.5, Math.max(1, sel.w - 1), Math.max(1, sel.h - 1));
+        ctx.lineWidth = 1;
+        ctx.fillStyle = "#ffb703";
+        ctx.fillRect(sel.x + sel.w - 4, sel.y + sel.h - 4, 4, 4);
+        document.getElementById("modeHint").textContent =
+          (sel.parentLayout === "abs" || sel.parentLayout === "stack")
+            ? "abs/stack: drag to move (x,y), corner to resize"
+            : `${sel.parentLayout}: drag to reorder siblings, corner to resize (w,h)`;
+      }
+      ctx.restore();
+
+      document.getElementById("canvasW").value = doc.w;
+      document.getElementById("canvasH").value = doc.h;
+      const presetKey = `${doc.w}x${doc.h}`;
+      const selEl = document.getElementById("presetSize");
+      selEl.value = [...selEl.options].some((o) => o.value === presetKey) ? presetKey : "custom";
+
+      renderTree();
+      renderInspector();
+      document.getElementById("luxOut").value = formatLux(doc);
+      document.getElementById("cOut").value = formatC(resolvedBoxes);
+    }
+
+    function renderTree() {
+      const el = document.getElementById("tree");
+      el.innerHTML = "";
+      function walk(n, depth) {
+        const div = document.createElement("div");
+        div.className = "tree-item" + (n === selectedNode ? " sel" : "");
+        div.style.paddingLeft = (6 + depth * 12) + "px";
+        div.textContent = `${n.kind} ${n.id || "(flow)"}`;
+        div.onclick = () => { selectedNode = n; renderAll(); };
+        el.appendChild(div);
+        n.children.forEach((c) => walk(c, depth + 1));
+      }
+      doc.nodes.forEach((n) => walk(n, 0));
+    }
+
+    function renderInspector() {
+      const el = document.getElementById("inspBody");
+      if (!selectedNode) { el.innerHTML = '<span class="muted">Select a node.</span>'; return; }
+      const n = selectedNode, p = n.props;
+      const fields = [
+        ["id", n.id || ""], ["kind", n.kind], ["layout", p.layout || ""],
+        ["x", p.x || ""], ["y", p.y || ""], ["w", p.w || ""], ["h", p.h || ""],
+        ["flex", p.flex || ""], ["pad", p.pad || ""], ["gap", p.gap || ""], ["cols", p.cols || ""],
+        ["tag_a", p.tag_a || ""], ["tag_b", p.tag_b || ""], ["value", p.value || ""], ["msg", p.msg || ""]
+      ];
+      el.innerHTML = fields.map(([k, v]) =>
+        `<div class="field"><span>${k}</span><input data-k="${k}" value="${String(v).replace(/"/g, "&quot;")}" /></div>`
+      ).join("") + `<div class="flags">` + FLAGS.map((f) =>
+        `<label><input type="checkbox" data-f="${f}" ${(p.flags || []).includes(f) ? "checked" : ""} />${f}</label>`
+      ).join("") + `</div>`;
+
+      el.querySelectorAll("input[data-k]").forEach((inp) => {
+        inp.onchange = () => {
+          pushUndo();
+          const k = inp.dataset.k, val = inp.value.trim();
+          if (k === "id") n.id = val || null;
+          else if (k === "kind") n.kind = val || "panel";
+          else if (val === "") delete p[k];
+          else p[k] = val;
+          renderAll();
+        };
+      });
+      el.querySelectorAll("input[data-f]").forEach((cb) => {
+        cb.onchange = () => {
+          pushUndo();
+          const f = cb.dataset.f;
+          p.flags = (p.flags || []).filter((x) => x !== f);
+          if (cb.checked) p.flags.push(f);
+          renderAll();
+        };
+      });
+    }
+
+    function canvasPt(ev) {
+      const r = stage.getBoundingClientRect();
+      const { ox, oy, sx, sy } = boardOrigin;
+      return [Math.round(((ev.clientX - r.left) / r.width) * (stage.width / sx) - ox),
+              Math.round(((ev.clientY - r.top) / r.height) * (stage.height / sy) - oy)];
+    }
+
+    stage.addEventListener("pointerdown", (ev) => {
+      const [px, py] = canvasPt(ev);
+      for (let i = resolvedBoxes.length - 1; i >= 0; i--) {
+        const b = resolvedBoxes[i];
+        if (px >= b.x && px < b.x + b.w && py >= b.y && py < b.y + b.h) {
+          selectedNode = b.node;
+          const resize = (px >= b.x + b.w - 6 && py >= b.y + b.h - 6);
+          dragState = { box: b, startX: px, startY: py, origX: b.x, origY: b.y, origW: b.w, origH: b.h, resize, saved: false };
+          stage.setPointerCapture(ev.pointerId);
+          renderAll();
+          return;
+        }
+      }
+    });
+
+    stage.addEventListener("pointermove", (ev) => {
+      if (!dragState) return;
+      const snap = Math.max(1, parseInt(document.getElementById("snapInput").value || "1", 10));
+      const [px, py] = canvasPt(ev);
+      const dx = Math.round((px - dragState.startX) / snap) * snap;
+      const dy = Math.round((py - dragState.startY) / snap) * snap;
+      if (!dragState.saved && (dx !== 0 || dy !== 0)) {
+        pushUndo();
+        dragState.saved = true;
+      }
+      const b = dragState.box, p = b.node.props;
+      if (dragState.resize) {
+        p.w = String(Math.max(snap, dragState.origW + dx));
+        p.h = String(Math.max(snap, dragState.origH + dy));
+      } else if (b.parentLayout === "abs" || b.parentLayout === "stack") {
+        const px0 = b.parentNode ? resolvedBoxes.find((x) => x.node === b.parentNode)?.x || 0 : 0;
+        const py0 = b.parentNode ? resolvedBoxes.find((x) => x.node === b.parentNode)?.y || 0 : 0;
+        p.x = String(dragState.origX + dx - px0);
+        p.y = String(dragState.origY + dy - py0);
+      } else if (b.parentNode) {
+        /* Flow container: drag across sibling midpoints to reorder */
+        const sibs = b.parentNode.children;
+        const myIdx = sibs.indexOf(b.node);
+        for (let i = 0; i < sibs.length; i++) {
+          if (i === myIdx) continue;
+          const sb = resolvedBoxes.find((x) => x.node === sibs[i]);
+          if (!sb) continue;
+          const hit = b.parentLayout === "row"
+            ? (i < myIdx ? px < sb.x + sb.w / 2 : px > sb.x + sb.w / 2)
+            : (i < myIdx ? py < sb.y + sb.h / 2 : py > sb.y + sb.h / 2);
+          if (hit && px >= sb.x && px <= sb.x + sb.w && py >= sb.y && py <= sb.y + sb.h) {
+            [sibs[myIdx], sibs[i]] = [sibs[i], sibs[myIdx]];
+            break;
+          }
+        }
+      }
+      renderAll();
+    });
+
+    stage.addEventListener("pointerup", () => { dragState = null; });
+
+    document.getElementById("zoomOutBtn").onclick = () => setZoom(zoom - 0.25);
+    document.getElementById("zoomInBtn").onclick  = () => setZoom(zoom + 0.25);
+    document.getElementById("zoomResetBtn").onclick = () => setZoom(1);
+    document.querySelector("main").addEventListener("wheel", (ev) => {
+      if (!ev.ctrlKey && !ev.metaKey) return;
+      ev.preventDefault();
+      setZoom(zoom + (ev.deltaY < 0 ? 0.25 : -0.25));
+    }, { passive: false });
+
+    document.getElementById("presetSize").onchange = (e) => {
+      if (e.target.value === "custom") return;
+      pushUndo();
+      const [w, h] = e.target.value.split("x").map(Number);
+      doc.w = w; doc.h = h;
+      renderAll();
+    };
+    document.getElementById("canvasW").onchange = (e) => {
+      pushUndo();
+      doc.w = Math.max(16, parseInt(e.target.value || "640", 10));
+      renderAll();
+    };
+    document.getElementById("canvasH").onchange = (e) => {
+      pushUndo();
+      doc.h = Math.max(8, parseInt(e.target.value || "360", 10));
+      renderAll();
+    };
+    document.getElementById("importBtn").onclick = () => {
+      try { pushUndo(); doc = parseLux(document.getElementById("luxOut").value); selectedNode = doc.nodes[0] || null; renderAll(); }
+      catch (err) { alert("Parse error: " + err.message); }
+    };
+    document.getElementById("openBtn").onclick = () => document.getElementById("fileInput").click();
+    document.getElementById("fileInput").onchange = async (e) => {
+      const f = e.target.files[0]; if (!f) return;
+      doc = parseLux(await f.text()); selectedNode = doc.nodes[0] || null; renderAll();
+    };
+    document.getElementById("downloadBtn").onclick = () => {
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob([document.getElementById("luxOut").value], { type: "text/plain" }));
+      a.download = "layout.lux"; a.click();
+    };
+    document.querySelectorAll("[data-add]").forEach((btn) => {
+      btn.onclick = () => {
+        pushUndo();
+        const k = btn.dataset.add;
+        const n = { kind: k, id: CONTAINERS.has(k) ? null : "ID_NEW_" + Math.floor(Math.random() * 90 + 10),
+                    props: { w: "64", h: "24", flags: ["sensitive", "dirty"] }, children: [] };
+        (selectedNode || doc.nodes[0]).children.push(n);
+        selectedNode = n; renderAll();
+      };
+    });
+    function findParentList(target, list = doc.nodes) {
+      const idx = list.indexOf(target);
+      if (idx >= 0) return [list, idx];
+      for (const n of list) { const r = findParentList(target, n.children); if (r) return r; }
+      return null;
+    }
+    document.getElementById("upBtn").onclick = () => {
+      const r = selectedNode && findParentList(selectedNode);
+      if (r && r[1] > 0) { pushUndo(); [r[0][r[1] - 1], r[0][r[1]]] = [r[0][r[1]], r[0][r[1] - 1]]; renderAll(); }
+    };
+    document.getElementById("dnBtn").onclick = () => {
+      const r = selectedNode && findParentList(selectedNode);
+      if (r && r[1] + 1 < r[0].length) { pushUndo(); [r[0][r[1] + 1], r[0][r[1]]] = [r[0][r[1]], r[0][r[1] + 1]]; renderAll(); }
+    };
+    document.getElementById("delBtn").onclick = () => {
+      const r = selectedNode && findParentList(selectedNode);
+      if (r) { pushUndo(); r[0].splice(r[1], 1); selectedNode = doc.nodes[0] || null; renderAll(); }
+    };
+    document.getElementById("undoBtn").onclick = undo;
+    window.addEventListener("keydown", (ev) => {
+      if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === "z" &&
+          document.activeElement?.tagName !== "TEXTAREA") {
+        ev.preventDefault();
+        undo();
+      }
+    });
+
+    renderAll();
+  </script>
+</body>
+</html>

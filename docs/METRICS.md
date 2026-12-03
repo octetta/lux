@@ -1,23 +1,24 @@
 # Implementation & Wire Metrics
 
-Memorialized measurements for **`lux` `v0.1.1`** layered on **`srr` `v0.1.2`** (`github.com/octetta/srr`, recorded in [`vendor/srr/SRR_REV`](../vendor/srr/SRR_REV)).
+Memorialized measurements for **`lux` `v0.2.1`** layered on **`srr` `v0.1.2`** (`github.com/octetta/srr`, recorded in [`vendor/srr/SRR_REV`](../vendor/srr/SRR_REV)).
 
 ---
 
 ## 1. Lines of Code (`wc -l`)
 
-### `lux` (`v0.1.1`)
+### `lux` (`v0.2.1`)
 
 | Component | Files | Lines | Notes |
 | :--- | :--- | ---: | :--- |
 | **`lux` Core Library** | `include/lux/{lux.h,lux_srr.h}`, `src/{lux_core.c,lux_srr.c}` | **542** | Zero-alloc router, codecs, 11 opcodes, flow control, upward dirty |
-| **Core & E2E Tests** | `tests/test_lux_core.c` (163), `tests/test_e2e.py` (173) | **336** | Wire round-trip, filter routing, flow state, UDP E2E + slow-ACK |
+| **Core, DSL & E2E Tests** | `tests/test_lux_core.c` (163), `test_e2e.py` (173), `test_luxgen.py` (136) | **472** | Wire round-trip, `.lux` DSL, flow state, UDP E2E + slow-ACK |
 | **Web Sink + Elixir OTP Relay** | `sinks/web/index.html` (394), `sinks/web/lux_relay.exs` (223) | **617** | HiDPI `<canvas>`, `wheel`/touch, `F1` debug, `Srr.Wire`, `Bandit` |
 | **Standalone Raylib Sink** | `sinks/raylib/lux_raylib.c` | **196** | Optional native `RenderTexture2D` sink (`make raylib-sink`) |
-| **Minimal Non-SID Example** | `examples/hello_meter/hello_meter.c` | **158** | 4 sliders + average meter (`full=233B`, `delta=74B`) |
+| **Build-time `.lux` Tools** | `tools/luxgen.py` (544), `tools/lux_builder.html` (776) | **1,320** | Zero-dep `.lux` → C compiler + standalone browser designer |
+| **Minimal Non-SID Example** | `examples/hello_meter/{hello_meter.c,hello_meter.lux}` (147+13) | **160** | 4 sliders + average meter (`full=233B`, `delta=74B`) |
 | **Shared SID Client Helpers** | `examples/common/sid_client.h` | **107** | `SID_NOTES[24]`, detune/arp math, diff pulse, `IDENTIFY` |
-| **6-Chip SID Console (GUI Engine)** | `examples/sid_console/sid_console.c` | **1,272** | 80 regions, value-diff dirtying, 6-chip cache, `srr_udp` |
-| **80×24 SID TUI** | `examples/sid_tui/sid_tui.c` | **855** | 68 regions, 24-bit SGR, Braille scope, SGR mouse/wheel |
+| **6-Chip SID Console (GUI Engine)** | `examples/sid_console/{sid_console.c,sid_console.lux}` (1,186+101) | **1,287** | 80 regions via `.lux`, value-diff dirtying, 6-chip cache, `srr_udp` |
+| **80×24 SID TUI** | `examples/sid_tui/{sid_tui.c,sid_tui.lux}` (788+84) | **872** | 68 regions via `.lux`, 24-bit SGR, Braille scope, SGR mouse/wheel |
 | **6-Chip SID Emulator (`sid-emu`)** | `sid-emu/{sid_dsp.*,sid_audio.*,sid_emu.c,miniaudio_impl.c}` | **975** | C99 6-chip/18v DSP, `miniaudio` 48 kHz, P1 UART bridge |
 | **Vendored `srr` (Compiled `.c`)** | `vendor/srr/src/{srr_wire.c,srr_udp.c,srr_serial.c}` | **974** | Framing, CRC-16, COBS, UDP & POSIX serial |
 

@@ -1,0 +1,84 @@
+// 80x24 ANSI TUI SID Controller layout (character cells)
+canvas 80x24
+
+// Top bar (y=0, 80x1)
+TK_PANEL TID_TOP (80x1, opaque, layout: stack) {
+    row (pad: [0, 1, 0, 14], gap: 1) {
+        TK_CHIP  TID_CHIP    (w: 7, sensitive)
+        TK_ARP   TID_ARP     (w: 5, sensitive)
+        TK_STAT  TID_STAT    (w: 8)
+        row (w: 19, gap: 1) {
+            TK_KBD_V TID_KBD_V1  (w: 4, sensitive, tag_b: 0x01, value: 1)
+            TK_KBD_V TID_KBD_V2  (w: 4, sensitive, tag_b: 0x02, value: 0)
+            TK_KBD_V TID_KBD_V3  (w: 4, sensitive, tag_b: 0x04, value: 0)
+            TK_KBD_V TID_KBD_ALL (w: 5, sensitive, tag_b: 0x07, value: 0)
+        }
+        col (w: 1) {}
+        TK_GET   TID_GET     (w: 5, sensitive)
+        TK_PANIC TID_PANIC   (w: 7, sensitive)
+        TK_QUIT  TID_QUIT    (w: 6, sensitive)
+    }
+}
+
+// Middle: 3 Voice Strips (w=20 each) + Right Filter/Scope/Hex (w=20)
+row (y: 1, h: 15) {
+    repeat 3 as v {
+        col (w: 20, pad: [1, 1, 0, 1]) {
+            row (h: 1, pad: [0, 1, 0, 5]) {
+                TK_HBAR TID_V{v1}_FR (flex: 1, sensitive, tag_a: {v * 7 + 1})
+            }
+            row (h: 1, pad: [0, 1, 0, 5]) {
+                TK_HBAR TID_V{v1}_PW (flex: 1, sensitive, tag_a: {v * 7 + 3})
+            }
+            row (h: 1) {
+                TK_BTN TID_V{v1}_TRI (w: 4, sensitive, tag_a: {v * 7 + 4}, tag_b: 0x10)
+                TK_BTN TID_V{v1}_SAW (w: 4, sensitive, tag_a: {v * 7 + 4}, tag_b: 0x20)
+                TK_BTN TID_V{v1}_PUL (w: 4, sensitive, tag_a: {v * 7 + 4}, tag_b: 0x40)
+                TK_BTN TID_V{v1}_NOI (w: 4, sensitive, tag_a: {v * 7 + 4}, tag_b: 0x80)
+            }
+            row (h: 1, gap: 1) {
+                TK_BTN TID_V{v1}_GT (w: 5, sensitive, tag_a: {v * 7 + 4}, tag_b: 0x01)
+                TK_BTN TID_V{v1}_SY (w: 5, sensitive, tag_a: {v * 7 + 4}, tag_b: 0x02)
+                TK_BTN TID_V{v1}_RG (w: 5, sensitive, tag_a: {v * 7 + 4}, tag_b: 0x04)
+            }
+            col (h: 1) {}
+            row (h: 5, pad: [0, 1, 0, 1], gap: 1) {
+                TK_VBAR TID_V{v1}_ATK (w: 3, sensitive, tag_a: {v * 7 + 5}, tag_b: 0xF0)
+                TK_VBAR TID_V{v1}_DEC (w: 3, sensitive, tag_a: {v * 7 + 5}, tag_b: 0x0F)
+                TK_VBAR TID_V{v1}_SUS (w: 3, sensitive, tag_a: {v * 7 + 6}, tag_b: 0xF0)
+                TK_VBAR TID_V{v1}_REL (w: 3, sensitive, tag_a: {v * 7 + 6}, tag_b: 0x0F)
+            }
+            col (h: 1) {}
+            row (h: 1, pad: [0, 1, 0, 5]) {
+                TK_SEMI TID_V{v1}_SEMI (flex: 1, sensitive, tag_a: {v}, value: 32768)
+            }
+            row (h: 1, pad: [0, 1, 0, 5]) {
+                TK_CENT TID_V{v1}_CENT (flex: 1, sensitive, tag_a: {v}, value: 32768)
+            }
+        }
+    }
+
+    col (w: 20, pad: [1, 1, 8, 1]) {
+        row (h: 1) {
+            TK_BTN TID_FLT_V1 (w: 3, sensitive, tag_a: 0x17, tag_b: 0x01)
+            TK_BTN TID_FLT_V2 (w: 3, sensitive, tag_a: 0x17, tag_b: 0x02)
+            TK_BTN TID_FLT_V3 (w: 3, sensitive, tag_a: 0x17, tag_b: 0x04)
+            TK_BTN TID_FLT_LP (w: 3, sensitive, tag_a: 0x18, tag_b: 0x10)
+            TK_BTN TID_FLT_BP (w: 3, sensitive, tag_a: 0x18, tag_b: 0x20)
+            TK_BTN TID_FLT_HP (w: 3, sensitive, tag_a: 0x18, tag_b: 0x40)
+        }
+        col (h: 1) {}
+        row (h: 1, pad: [0, 1, 0, 4]) { TK_HBAR TID_FLT_FC  (flex: 1, sensitive, tag_a: 0x16) }
+        row (h: 1, pad: [0, 1, 0, 4]) { TK_HBAR TID_FLT_RES (flex: 1, sensitive, tag_a: 0x17, tag_b: 0xF0) }
+        row (h: 1, pad: [0, 1, 0, 4]) { TK_HBAR TID_FLT_VOL (flex: 1, sensitive, tag_a: 0x18, tag_b: 0x0F) }
+    }
+}
+
+// Bottom: Octave -/+ and 2-octave keyboard (y=17, h=6)
+row (y: 17, h: 6, pad: [0, 4, 0, 1], gap: 1) {
+    col (w: 4, gap: 2) {
+        TK_OCT_BTN TID_OCT_UP (h: 2, sensitive, tag_b: 0x01)
+        TK_OCT_BTN TID_OCT_DN (h: 2, sensitive, tag_b: 0xFF)
+    }
+    TK_KBD TID_KBD (flex: 1, sensitive)
+}

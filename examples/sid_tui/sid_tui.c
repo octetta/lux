@@ -41,31 +41,16 @@ enum {
     TK_KBD
 };
 
-enum {
-    TID_TOP      = 1,
-    TID_CHIP     = 2,
-    TID_ARP      = 3,
-    TID_STAT     = 4,
-    TID_KBD_V1   = 5,
-    TID_KBD_V2   = 6,
-    TID_KBD_V3   = 7,
-    TID_KBD_ALL  = 8,
-    TID_GET      = 9,
-    TID_PANIC    = 10,
-    TID_QUIT     = 11,
-    TID_FLT_V1   = 60,
-    TID_FLT_V2   = 61,
-    TID_FLT_V3   = 62,
-    TID_FLT_LP   = 63,
-    TID_FLT_BP   = 64,
-    TID_FLT_HP   = 65,
-    TID_FLT_FC   = 66,
-    TID_FLT_RES  = 67,
-    TID_FLT_VOL  = 68,
-    TID_OCT_UP   = 70,
-    TID_OCT_DN   = 71,
-    TID_KBD      = 72
-};
+#include "sid_tui_ui.h"
+
+static const size_t V_FR_IDX[3]   = { TID_V1_FR_IDX,   TID_V2_FR_IDX,   TID_V3_FR_IDX };
+static const size_t V_PW_IDX[3]   = { TID_V1_PW_IDX,   TID_V2_PW_IDX,   TID_V3_PW_IDX };
+static const size_t V_ATK_IDX[3]  = { TID_V1_ATK_IDX,  TID_V2_ATK_IDX,  TID_V3_ATK_IDX };
+static const size_t V_DEC_IDX[3]  = { TID_V1_DEC_IDX,  TID_V2_DEC_IDX,  TID_V3_DEC_IDX };
+static const size_t V_SUS_IDX[3]  = { TID_V1_SUS_IDX,  TID_V2_SUS_IDX,  TID_V3_SUS_IDX };
+static const size_t V_REL_IDX[3]  = { TID_V1_REL_IDX,  TID_V2_REL_IDX,  TID_V3_REL_IDX };
+static const size_t V_SEMI_IDX[3] = { TID_V1_SEMI_IDX, TID_V2_SEMI_IDX, TID_V3_SEMI_IDX };
+static const size_t V_CENT_IDX[3] = { TID_V1_CENT_IDX, TID_V2_CENT_IDX, TID_V3_CENT_IDX };
 
 typedef struct {
     uint8_t r, g, b;
@@ -140,57 +125,6 @@ static int term_init(void) {
     memset(prev_buf, 0xFF, sizeof(prev_buf));
     return 0;
 }
-
-#define TUI_VOICE(v, bid, x0) \
-    { (bid)+0,  0, (x0)+6,  2, 12, 1, LUX_REG_SENSITIVE, TK_HBAR, (uint8_t)((v)*7+1), 0x00, 0 }, \
-    { (bid)+1,  0, (x0)+6,  3, 12, 1, LUX_REG_SENSITIVE, TK_HBAR, (uint8_t)((v)*7+3), 0x00, 0 }, \
-    { (bid)+2,  0, (x0)+1,  4,  4, 1, LUX_REG_SENSITIVE, TK_BTN,  (uint8_t)((v)*7+4), 0x10, 0 }, \
-    { (bid)+3,  0, (x0)+5,  4,  4, 1, LUX_REG_SENSITIVE, TK_BTN,  (uint8_t)((v)*7+4), 0x20, 0 }, \
-    { (bid)+4,  0, (x0)+9,  4,  4, 1, LUX_REG_SENSITIVE, TK_BTN,  (uint8_t)((v)*7+4), 0x40, 0 }, \
-    { (bid)+5,  0, (x0)+13, 4,  4, 1, LUX_REG_SENSITIVE, TK_BTN,  (uint8_t)((v)*7+4), 0x80, 0 }, \
-    { (bid)+6,  0, (x0)+1,  5,  5, 1, LUX_REG_SENSITIVE, TK_BTN,  (uint8_t)((v)*7+4), 0x01, 0 }, \
-    { (bid)+7,  0, (x0)+7,  5,  5, 1, LUX_REG_SENSITIVE, TK_BTN,  (uint8_t)((v)*7+4), 0x02, 0 }, \
-    { (bid)+8,  0, (x0)+13, 5,  5, 1, LUX_REG_SENSITIVE, TK_BTN,  (uint8_t)((v)*7+4), 0x04, 0 }, \
-    { (bid)+9,  0, (x0)+2,  7,  3, 5, LUX_REG_SENSITIVE, TK_VBAR, (uint8_t)((v)*7+5), 0xF0, 0 }, \
-    { (bid)+10, 0, (x0)+6,  7,  3, 5, LUX_REG_SENSITIVE, TK_VBAR, (uint8_t)((v)*7+5), 0x0F, 0 }, \
-    { (bid)+11, 0, (x0)+10, 7,  3, 5, LUX_REG_SENSITIVE, TK_VBAR, (uint8_t)((v)*7+6), 0xF0, 0 }, \
-    { (bid)+12, 0, (x0)+14, 7,  3, 5, LUX_REG_SENSITIVE, TK_VBAR, (uint8_t)((v)*7+6), 0x0F, 0 }, \
-    { (bid)+13, 0, (x0)+6, 13, 12, 1, LUX_REG_SENSITIVE, TK_SEMI, (v), 0x00, 32768 }, \
-    { (bid)+14, 0, (x0)+6, 14, 12, 1, LUX_REG_SENSITIVE, TK_CENT, (v), 0x00, 32768 }
-
-static lux_region_t regions[] = {
-    { TID_TOP,     0,  0,  0, 80,  1, LUX_REG_OPAQUE,    TK_PANEL,   0, 0, 0 },
-    { TID_CHIP,    0, 14,  0,  7,  1, LUX_REG_SENSITIVE, TK_CHIP,    0, 0, 0 },
-    { TID_ARP,     0, 22,  0,  5,  1, LUX_REG_SENSITIVE, TK_ARP,     0, 0, 0 },
-    { TID_STAT,    0, 28,  0,  8,  1, 0,                 TK_STAT,    0, 0, 0 },
-    { TID_KBD_V1,  0, 37,  0,  4,  1, LUX_REG_SENSITIVE, TK_KBD_V,   0, 0x01, 1 },
-    { TID_KBD_V2,  0, 42,  0,  4,  1, LUX_REG_SENSITIVE, TK_KBD_V,   0, 0x02, 0 },
-    { TID_KBD_V3,  0, 47,  0,  4,  1, LUX_REG_SENSITIVE, TK_KBD_V,   0, 0x04, 0 },
-    { TID_KBD_ALL, 0, 52,  0,  5,  1, LUX_REG_SENSITIVE, TK_KBD_V,   0, 0x07, 0 },
-    { TID_GET,     0, 59,  0,  5,  1, LUX_REG_SENSITIVE, TK_GET,     0, 0, 0 },
-    { TID_PANIC,   0, 65,  0,  7,  1, LUX_REG_SENSITIVE, TK_PANIC,   0, 0, 0 },
-    { TID_QUIT,    0, 73,  0,  6,  1, LUX_REG_SENSITIVE, TK_QUIT,    0, 0, 0 },
-
-    TUI_VOICE(0, 100,  0),
-    TUI_VOICE(1, 200, 20),
-    TUI_VOICE(2, 300, 40),
-
-    { TID_FLT_V1,  0, 61,  2,  3,  1, LUX_REG_SENSITIVE, TK_BTN,  0x17, 0x01, 0 },
-    { TID_FLT_V2,  0, 64,  2,  3,  1, LUX_REG_SENSITIVE, TK_BTN,  0x17, 0x02, 0 },
-    { TID_FLT_V3,  0, 67,  2,  3,  1, LUX_REG_SENSITIVE, TK_BTN,  0x17, 0x04, 0 },
-    { TID_FLT_LP,  0, 70,  2,  3,  1, LUX_REG_SENSITIVE, TK_BTN,  0x18, 0x10, 0 },
-    { TID_FLT_BP,  0, 73,  2,  3,  1, LUX_REG_SENSITIVE, TK_BTN,  0x18, 0x20, 0 },
-    { TID_FLT_HP,  0, 76,  2,  3,  1, LUX_REG_SENSITIVE, TK_BTN,  0x18, 0x40, 0 },
-    { TID_FLT_FC,  0, 65,  4, 13,  1, LUX_REG_SENSITIVE, TK_HBAR, 0x16, 0x00, 0 },
-    { TID_FLT_RES, 0, 65,  5, 13,  1, LUX_REG_SENSITIVE, TK_HBAR, 0x17, 0xF0, 0 },
-    { TID_FLT_VOL, 0, 65,  6, 13,  1, LUX_REG_SENSITIVE, TK_HBAR, 0x18, 0x0F, 0 },
-
-    { TID_OCT_UP,  0,  1, 17,  4,  2, LUX_REG_SENSITIVE, TK_OCT_BTN, 0, 0x01, 0 },
-    { TID_OCT_DN,  0,  1, 21,  4,  2, LUX_REG_SENSITIVE, TK_OCT_BTN, 0, 0xFF, 0 },
-    { TID_KBD,     0,  6, 17, 70,  6, LUX_REG_SENSITIVE, TK_KBD,     0, 0x00, 0 }
-};
-
-#define REGION_COUNT (sizeof(regions) / sizeof(regions[0]))
 
 static lux_region_t *find_region(uint16_t id) {
     for (size_t i = 0; i < REGION_COUNT; i++) {
@@ -330,9 +264,8 @@ static void render_tui_frame(void) {
         put_str(x0 + 1, 2, "FREQ", 9, 8);
         put_str(x0 + 1, 3, "PW  ", 9, 8);
 
-        int bid = (v + 1) * 100;
-        draw_hbar(x0 + 6, 2, 12, find_region((uint16_t)(bid + 0))->value, 12, 0);
-        draw_hbar(x0 + 6, 3, 12, find_region((uint16_t)(bid + 1))->value, 12, 0);
+        draw_hbar(x0 + 6, 2, 12, regions[V_FR_IDX[v]].value, 12, 0);
+        draw_hbar(x0 + 6, 3, 12, regions[V_PW_IDX[v]].value, 12, 0);
 
         uint8_t cr = sid_regs[v * 7 + 4];
         put_str(x0 + 1,  4, " T ", (cr & 0x10) ? 0 : 9, (cr & 0x10) ? 2 : 0);
@@ -345,15 +278,15 @@ static void render_tui_frame(void) {
         put_str(x0 + 13, 5, " RG  ", (cr & 0x04) ? 0 : 9, (cr & 0x04) ? 2 : 0);
 
         put_str(x0 + 3, 6, "A   D   S   R", 9, 8);
-        draw_vbar(x0 + 2,  7, 3, 5, find_region((uint16_t)(bid + 9))->value,  6, 0);
-        draw_vbar(x0 + 6,  7, 3, 5, find_region((uint16_t)(bid + 10))->value, 6, 0);
-        draw_vbar(x0 + 10, 7, 3, 5, find_region((uint16_t)(bid + 11))->value, 6, 0);
-        draw_vbar(x0 + 14, 7, 3, 5, find_region((uint16_t)(bid + 12))->value, 6, 0);
+        draw_vbar(x0 + 2,  7, 3, 5, regions[V_ATK_IDX[v]].value, 6, 0);
+        draw_vbar(x0 + 6,  7, 3, 5, regions[V_DEC_IDX[v]].value, 6, 0);
+        draw_vbar(x0 + 10, 7, 3, 5, regions[V_SUS_IDX[v]].value, 6, 0);
+        draw_vbar(x0 + 14, 7, 3, 5, regions[V_REL_IDX[v]].value, 6, 0);
 
         put_str(x0 + 1, 13, "SEMI", 9, 8);
         put_str(x0 + 1, 14, "CENT", 9, 8);
-        draw_bipolar(x0 + 6, 13, 12, find_region((uint16_t)(bid + 13))->value, 12, 0);
-        draw_bipolar(x0 + 6, 14, 12, find_region((uint16_t)(bid + 14))->value, 11, 0);
+        draw_bipolar(x0 + 6, 13, 12, regions[V_SEMI_IDX[v]].value, 12, 0);
+        draw_bipolar(x0 + 6, 14, 12, regions[V_CENT_IDX[v]].value, 11, 0);
     }
 
     /* Right col: Filter + Braille Scope + Compact Hex */

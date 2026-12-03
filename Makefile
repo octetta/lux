@@ -65,11 +65,17 @@ $(BUILD)/hello_meter_ui.h: examples/hello_meter/hello_meter.lux tools/luxgen.py 
 $(BUILD)/hello_meter: examples/hello_meter/hello_meter.c $(BUILD)/hello_meter_ui.h $(BUILD)/liblux.a $(SRR_NET_SRCS) | $(BUILD)
 	$(CC) $(CFLAGS) $(DEPFLAGS) $(INC) -I$(BUILD) $< $(BUILD)/liblux.a $(SRR_NET_SRCS) -o $@
 
-$(BUILD)/sid_console: examples/sid_console/sid_console.c $(BUILD)/liblux.a $(SRR_NET_SRCS) | $(BUILD)
-	$(CC) $(CFLAGS) $(DEPFLAGS) $(INC) $< $(BUILD)/liblux.a $(SRR_NET_SRCS) -lm -o $@
+$(BUILD)/sid_console_ui.h: examples/sid_console/sid_console.lux tools/luxgen.py | $(BUILD)
+	python3 tools/luxgen.py --strict $< -o $@
 
-$(BUILD)/sid_tui: examples/sid_tui/sid_tui.c $(BUILD)/liblux.a $(SRR_NET_SRCS) | $(BUILD)
-	$(CC) $(CFLAGS) $(DEPFLAGS) $(INC) $< $(BUILD)/liblux.a $(SRR_NET_SRCS) -lm -o $@
+$(BUILD)/sid_console: examples/sid_console/sid_console.c $(BUILD)/sid_console_ui.h $(BUILD)/liblux.a $(SRR_NET_SRCS) | $(BUILD)
+	$(CC) $(CFLAGS) $(DEPFLAGS) $(INC) -I$(BUILD) $< $(BUILD)/liblux.a $(SRR_NET_SRCS) -lm -o $@
+
+$(BUILD)/sid_tui_ui.h: examples/sid_tui/sid_tui.lux tools/luxgen.py | $(BUILD)
+	python3 tools/luxgen.py --strict $< -o $@
+
+$(BUILD)/sid_tui: examples/sid_tui/sid_tui.c $(BUILD)/sid_tui_ui.h $(BUILD)/liblux.a $(SRR_NET_SRCS) | $(BUILD)
+	$(CC) $(CFLAGS) $(DEPFLAGS) $(INC) -I$(BUILD) $< $(BUILD)/liblux.a $(SRR_NET_SRCS) -lm -o $@
 
 $(BUILD)/sid_dsp.o: sid-emu/sid_dsp.c | $(BUILD)
 	$(CC) $(CFLAGS) $(DEPFLAGS) -Isid-emu -c $< -o $@
@@ -87,7 +93,8 @@ $(BUILD)/test_lux_core: tests/test_lux_core.c $(BUILD)/lux_core.o $(BUILD)/lux_s
 	$(CC) $(CFLAGS) $(DEPFLAGS) $(INC) $< $(BUILD)/lux_core.o $(BUILD)/lux_srr.o -o $@
 
 test: $(BUILD)/test_lux_core $(BUILD)/hello_meter $(BUILD)/sid_console $(BUILD)/sid_tui $(BUILD)/sid_emu
-	./$(BUILD)/test_lux_core
+	python3 tests/test_luxgen.py
+	./build/test_lux_core
 	./$(BUILD)/hello_meter --check
 	./$(BUILD)/sid_console --check
 	./$(BUILD)/sid_tui --check

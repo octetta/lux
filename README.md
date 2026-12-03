@@ -48,6 +48,10 @@ Dragging a slider or toggling a voice parameter updates only the dirty region in
    ```
    Open `http://localhost:4000` in a browser (press `F1` to toggle the region/photon debug overlay). Elixir spawns and supervises the engine via an Erlang `Port`, serves `sinks/web/index.html`, upgrades `/ws`, and relays binary `LUX_DIR_INPUT` and `LUX_DIR_DRAW` frames over `srr_udp` (`Srr.Wire`). Play notes by clicking the 2-octave keyboard or typing on `Z–M` (lower octave) and `Q–U` (upper octave).
 
+5. **Designing `.lux` layouts (`tools/luxgen.py` + `tools/lux_builder.html`):**
+   - Author layouts declaratively (`row`, `col`, `grid`, `stack`, `abs`, `repeat`, `msg:`) in `*.lux` files and compile them to static C headers with `python3 tools/luxgen.py --strict layout.lux -o layout_ui.h` (or `--scale 8x15` to scale `80×24` cell layouts to `640×360` pixels).
+   - Or open `tools/lux_builder.html` directly in any browser to visually inspect, drag/reorder, zoom, and export `.lux` layouts.
+
 ---
 
 ## Repository Layout
@@ -61,7 +65,7 @@ lux/
 ├── docs/
 │   ├── ARCHITECTURE.md             # Spatial event model, wire protocol, and evolution diagrams
 │   ├── COMPARISON.md               # Honest comparison vs. LVGL, ImGui, LiveView, Scenic, Tcl/Tk, Win32
-│   ├── METRICS.md                  # Measured LOC, API surface, and wire bandwidth (lux v0.1.1 + srr v0.1.2)
+│   ├── METRICS.md                  # Measured LOC, API surface, and wire bandwidth (lux v0.2.1 + srr v0.1.2)
 │   ├── WRITING_A_SINK.md           # Wire format reference & minimal C/Canvas sink guide
 │   └── assets/lux-logo.svg         # Geometric project logo
 ├── include/lux/
@@ -74,11 +78,14 @@ lux/
 │   ├── common/
 │   │   └── sid_client.h            # Shared SID frequency, diff-pulse, and IDENTIFY helpers
 │   ├── hello_meter/
-│   │   └── hello_meter.c           # Minimal non-SID example (4 sliders + average meter)
+│   │   ├── hello_meter.c           # Minimal non-SID example (4 sliders + average meter)
+│   │   └── hello_meter.lux         # Declarative 640x360 layout for hello_meter
 │   ├── sid_console/
-│   │   └── sid_console.c           # 3-voice SID + Filter + $D400-$D418 Hex Matrix + Scope + Keyboard (640x360)
+│   │   ├── sid_console.c           # 3-voice SID + Filter + $D400-$D418 Hex Matrix + Scope + Keyboard (640x360)
+│   │   └── sid_console.lux         # Declarative 80-region flow layout for sid_console
 │   └── sid_tui/
-│       └── sid_tui.c               # Native 80x24 ANSI/SGR-mouse TUI sharing sid_emu via srr_udp
+│       ├── sid_tui.c               # Native 80x24 ANSI/SGR-mouse TUI sharing sid_emu via srr_udp
+│       └── sid_tui.lux             # Declarative 80x24 cell layout for sid_tui
 ├── sid-emu/
 │   ├── README.md                   # Local 6-chip SID (srr + miniaudio / P1 UART) guide
 │   ├── sid_dsp.c                   # C99 3-voice MOS 6581/8580 SID DSP
@@ -90,11 +97,15 @@ lux/
 │   └── web/
 │       ├── index.html              # Stateless 640x360 HTML5 <canvas> sink (all 11 opcodes + ACK + F1 debug)
 │       └── lux_relay.exs           # Standalone Mix.install (Bandit + WebSockAdapter) relay & supervisor
+├── tools/
+│   ├── luxgen.py                   # Zero-dep .lux DSL -> C header / JSON compiler (--strict, --scale)
+│   └── lux_builder.html            # Standalone browser visual .lux designer (zoom, pasteboard, undo)
 ├── scripts/
 │   └── sync_srr.sh                 # Copies pinned C headers/sources from ../srr without git submodules
 ├── tests/
 │   ├── test_e2e.py                 # Python srr_udp E2E tests (sid_console + hello_meter slow-ACK)
-│   └── test_lux_core.c             # Unit tests for wire codecs, filter routing, flow control, and batches
+│   ├── test_lux_core.c             # Unit tests for wire codecs, filter routing, flow control, and batches
+│   └── test_luxgen.py              # Unit tests for .lux DSL layout, --scale, msg:, and --strict checks
 ├── vendor/
 │   ├── miniaudio/                  # Single-header miniaudio.h playback library
 │   └── srr/                        # Pinned srr C99 source drop

@@ -497,7 +497,14 @@ def main() -> int:
     ap.add_argument("-o", "--output", help="Output .h file (default: stdout)")
     ap.add_argument("--json", action="store_true", help="Emit resolved regions as JSON")
     ap.add_argument("--strict", action="store_true", help="Treat bounds warnings as errors")
+    ap.add_argument("--scale", default="1x1", help="Scale coordinates by N or XxY (e.g. 8x15 for 80x24 -> 640x360)")
     args = ap.parse_args()
+
+    m_scale = re.fullmatch(r"(\d+)(?:x(\d+))?", args.scale)
+    if not m_scale:
+        raise ValueError(f"invalid --scale '{args.scale}' (expected N or XxY)")
+    sx = int(m_scale.group(1))
+    sy = int(m_scale.group(2) or sx)
 
     with open(args.input, "r", encoding="utf-8") as f:
         src = f.read()
@@ -512,6 +519,15 @@ def main() -> int:
         nw = parse_dim(np.get("w"), w)
         nh = parse_dim(np.get("h"), h)
         layout_node(node, nx, ny, nw if nw is not None else w, nh if nh is not None else h, "0", emitted)
+
+    if sx != 1 or sy != 1:
+        for r in emitted:
+            r["x"] *= sx
+            r["y"] *= sy
+            r["w"] *= sx
+            r["h"] *= sy
+        w *= sx
+        h *= sy
 
     validate_emitted(emitted, w, h, args.strict)
 
