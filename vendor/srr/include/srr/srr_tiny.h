@@ -17,16 +17,20 @@ extern "C" {
  * Design targets:
  *   - ATmega328P (2 KB SRAM, 32 KB Flash, 16 MHz).
  *   - Zero dynamic memory allocation.
- *   - Strict static RAM footprint < 250 bytes total.
- *   - Payload limited to 32 bytes max (sufficient for sensor readings, GPIO, telemetry).
+ *   - ~335 B static RAM at default 32B/4-svc config (~150 B with -DSRR_TINY_MAX_PAYLOAD=16 -DSRR_TINY_SERVER_ONLY).
+ *   - Payload limited to SRR_TINY_MAX_PAYLOAD bytes max (default 32).
  *   - Single outstanding transaction slot (Tiny profile requirement).
  *   - 100% interoperable with standard SRR wire frames and desktop clients.
  */
 
+#ifndef SRR_TINY_MAX_PAYLOAD
 #define SRR_TINY_MAX_PAYLOAD     32
+#endif
 #define SRR_TINY_RAW_MAX         (SRR_HEADER_SIZE + SRR_TINY_MAX_PAYLOAD + SRR_CRC_SIZE) /* 66 bytes */
 #define SRR_TINY_COBS_MAX        (SRR_TINY_RAW_MAX + (SRR_TINY_RAW_MAX / 254) + 2)       /* 68 bytes */
+#ifndef SRR_TINY_MAX_SERVICES
 #define SRR_TINY_MAX_SERVICES    4
+#endif
 
 typedef int (*srr_tiny_handler_t)(
     uint16_t service_id,
@@ -72,12 +76,14 @@ typedef struct {
     srr_tiny_service_t services[SRR_TINY_MAX_SERVICES];
     uint8_t service_count;
 
+#ifndef SRR_TINY_SERVER_ONLY
     /* Single client transaction slot */
     uint64_t client_trans_id;
     srr_tiny_trans_state_t client_state;
     uint8_t client_reply_buf[SRR_TINY_MAX_PAYLOAD];
     uint8_t client_reply_len;
     int client_error;
+#endif
 } srr_tiny_endpoint_t;
 
 /* Initialize tiny endpoint */
@@ -108,6 +114,7 @@ int srr_tiny_send_pulse(
     uint8_t payload_len
 );
 
+#ifndef SRR_TINY_SERVER_ONLY
 /*
  * Client operations: Initiate a request from AVR to host.
  * Returns transaction ID (> 0) or 0 if busy.
@@ -129,6 +136,7 @@ bool srr_tiny_poll_reply(
     uint8_t *out_reply_len,
     int *out_error
 );
+#endif /* !SRR_TINY_SERVER_ONLY */
 
 #ifdef __cplusplus
 }

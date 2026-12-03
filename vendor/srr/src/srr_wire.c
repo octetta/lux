@@ -166,13 +166,20 @@ size_t srr_wire_encode_frame(
     if (payload_len > 0 && !payload) return 0; /* Strictly reject nonzero length with NULL pointer */
 
     /* Guard against integer overflow and excessive size */
-    if (payload_len > 1024 - SRR_HEADER_SIZE - SRR_CRC_SIZE) {
+#ifndef SRR_WIRE_ENCODE_BUF_SIZE
+#if defined(__AVR__)
+#define SRR_WIRE_ENCODE_BUF_SIZE 72
+#else
+#define SRR_WIRE_ENCODE_BUF_SIZE 1024
+#endif
+#endif
+    if (payload_len > SRR_WIRE_ENCODE_BUF_SIZE - SRR_HEADER_SIZE - SRR_CRC_SIZE) {
         return 0; /* Exceeds single frame scratch budget */
     }
     size_t unencoded_len = SRR_HEADER_SIZE + payload_len + SRR_CRC_SIZE;
 
     /* Stack scratch buffer for unencoded bytes */
-    uint8_t raw[1024];
+    uint8_t raw[SRR_WIRE_ENCODE_BUF_SIZE];
     uint8_t *raw_buf = raw;
 
     srr_wire_header_t local_hdr = *hdr;
