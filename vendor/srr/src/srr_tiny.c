@@ -12,12 +12,30 @@ void srr_tiny_init(
     ep->session_id = session_id;
     ep->tx_fn = tx_fn;
     ep->tx_user_data = tx_user_data;
+#ifdef SRR_WIRE_COMPACT_ONLY
+    ep->tx_profile = SRR_WIRE_PROFILE_COMPACT;
+#else
+    ep->tx_profile = SRR_WIRE_PROFILE_FULL;
+#endif
 
     srr_wire_parser_init(
         &ep->parser,
         ep->rx_buf, sizeof(ep->rx_buf),
         ep->decode_buf, sizeof(ep->decode_buf)
     );
+}
+
+void srr_tiny_set_profile(srr_tiny_endpoint_t *ep, srr_wire_profile_t profile) {
+    if (!ep) return;
+#ifdef SRR_WIRE_COMPACT_ONLY
+    (void)profile;
+    ep->tx_profile = SRR_WIRE_PROFILE_COMPACT;
+#elif defined(SRR_WIRE_NO_COMPACT)
+    (void)profile;
+    ep->tx_profile = SRR_WIRE_PROFILE_FULL;
+#else
+    ep->tx_profile = (uint8_t)profile;
+#endif
 }
 
 int srr_tiny_register_service(
@@ -55,6 +73,7 @@ static srr_tiny_handler_t tiny_find_handler(const srr_tiny_endpoint_t *ep, uint1
 
 static int tiny_send_frame(
     srr_tiny_endpoint_t *ep,
+    srr_wire_profile_t profile,
     uint8_t msg_type,
     uint8_t flags,
     uint64_t trans_id,
@@ -76,7 +95,7 @@ static int tiny_send_frame(
     hdr.operation_id = operation_id;
     hdr.payload_len = payload_len;
 
-    size_t enc = srr_wire_encode_frame(&hdr, payload, payload_len, ep->tx_buf, sizeof(ep->tx_buf));
+    size_t enc = srr_wire_encode_frame_profile(&hdr, payload, payload_len, profile, ep->tx_buf, sizeof(ep->tx_buf));
     if (enc == 0) return -1;
     return ep->tx_fn(ep->tx_buf, enc, ep->tx_user_data);
 }
@@ -92,6 +111,8 @@ srr_parser_status_t srr_tiny_feed_byte(srr_tiny_endpoint_t *ep, uint8_t byte) {
         return st;
     }
 
+    srr_wire_profile_t req_profile = (srr_wire_profile_t)ep->parser.last_profile;
+
     if (in_hdr.magic != SRR_WIRE_MAGIC || in_hdr.version != SRR_WIRE_VERSION) {
         return SRR_PARSER_ERR_MALFORMED;
     }
@@ -102,7 +123,7 @@ srr_parser_status_t srr_tiny_feed_byte(srr_tiny_endpoint_t *ep, uint8_t byte) {
 
         /* Reject oversized requests instead of silently truncating */
         if (in_hdr.payload_len > SRR_TINY_MAX_PAYLOAD) {
-            tiny_send_frame(ep, SRR_WIRE_ERROR, 7 /* SRR_TOO_LARGE */, in_hdr.trans_id,
+            tiny_send_frame(ep, req_profile, SRR_WIRE_ERROR, 7 /* SRR_TOO_LARGE */, in_hdr.trans_id,
                             in_hdr.service_id, in_hdr.operation_id, NULL, 0);
             return SRR_PARSER_FRAME_READY;
         }
@@ -124,14 +145,14 @@ srr_parser_status_t srr_tiny_feed_byte(srr_tiny_endpoint_t *ep, uint8_t byte) {
 
         if (handler && handler_rc == 0) {
             if (rep_len > sizeof(ep->server_rep_buf)) {
-                tiny_send_frame(ep, SRR_WIRE_ERROR, 7 /* SRR_TOO_LARGE */, in_hdr.trans_id,
+                tiny_send_frame(ep, req_profile, SRR_WIRE_ERROR, 7 /* SRR_TOO_LARGE */, in_hdr.trans_id,
                                 in_hdr.service_id, in_hdr.operation_id, NULL, 0);
             } else {
-                tiny_send_frame(ep, SRR_WIRE_REPLY, 0, in_hdr.trans_id,
+                tiny_send_frame(ep, req_profile, SRR_WIRE_REPLY, 0, in_hdr.trans_id,
                                 in_hdr.service_id, in_hdr.operation_id, ep->server_rep_buf, rep_len);
             }
         } else {
-            tiny_send_frame(ep, SRR_WIRE_ERROR, 0, in_hdr.trans_id,
+            tiny_send_frame(ep, req_profile, SRR_WIRE_ERROR, 0, in_hdr.trans_id,
                             in_hdr.service_id, in_hdr.operation_id, NULL, 0);
         }
     } else if (in_hdr.msg_type == SRR_WIRE_PULSE) {
@@ -154,7 +175,10 @@ srr_parser_status_t srr_tiny_feed_byte(srr_tiny_endpoint_t *ep, uint8_t byte) {
         }
 #ifndef SRR_TINY_SERVER_ONLY
     } else if (in_hdr.msg_type == SRR_WIRE_REPLY || in_hdr.msg_type == SRR_WIRE_ERROR) {
-        if (ep->client_state == SRR_TINY_STATE_PENDING && ep->client_trans_id == in_hdr.trans_id) {
+        bool tid_match = (req_profile == SRR_WIRE_PROFILE_COMPACT)
+            ? ((ep->client_trans_id & 0xFFULL) == in_hdr.trans_id)
+            : (ep->client_trans_id == in_hdr.trans_id);
+        if (ep->client_state == SRR_TINY_STATE_PENDING && tid_match) {
             if (in_hdr.msg_type == SRR_WIRE_REPLY) {
                 uint8_t cpy = (uint8_t)(in_hdr.payload_len < sizeof(ep->client_reply_buf) ? in_hdr.payload_len : sizeof(ep->client_reply_buf));
                 if (in_payload && cpy > 0) {
@@ -182,7 +206,7 @@ int srr_tiny_send_pulse(
     uint8_t payload_len)
 {
     if (!ep || payload_len > SRR_TINY_MAX_PAYLOAD) return -1;
-    return tiny_send_frame(ep, SRR_WIRE_PULSE, 0, 0, service_id, operation_id, payload, payload_len);
+    return tiny_send_frame(ep, (srr_wire_profile_t)ep->tx_profile, SRR_WIRE_PULSE, 0, 0, service_id, operation_id, payload, payload_len);
 }
 
 #ifndef SRR_TINY_SERVER_ONLY
@@ -200,7 +224,7 @@ uint64_t srr_tiny_begin_request(
     static uint64_t s_next_tid = 1;
     uint64_t tid = s_next_tid++;
 
-    if (tiny_send_frame(ep, SRR_WIRE_REQUEST, 0, tid, service_id, operation_id, req_payload, req_len) != 0) {
+    if (tiny_send_frame(ep, (srr_wire_profile_t)ep->tx_profile, SRR_WIRE_REQUEST, 0, tid, service_id, operation_id, req_payload, req_len) != 0) {
         return 0;
     }
 

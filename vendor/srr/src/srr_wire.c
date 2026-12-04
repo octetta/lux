@@ -1,5 +1,9 @@
 #include <string.h>
+#ifdef ARDUINO
+#include "srr_wire.h"
+#else
 #include "srr/srr_wire.h"
+#endif
 
 /*
  * ============================================================================
@@ -118,6 +122,30 @@ static inline uint64_t get_u64_le(const uint8_t *p) {
     return (uint64_t)((uint64_t)get_u32_le(p) | ((uint64_t)get_u32_le(p + 4) << 32));
 }
 
+#ifndef SRR_WIRE_ENCODE_BUF_SIZE
+#if defined(__AVR__) && defined(SRR_WIRE_COMPACT_ONLY)
+#define SRR_WIRE_ENCODE_BUF_SIZE 24
+#elif defined(__AVR__)
+#define SRR_WIRE_ENCODE_BUF_SIZE 72
+#else
+#define SRR_WIRE_ENCODE_BUF_SIZE 1024
+#endif
+#endif
+
+static size_t wire_finish_encode(uint8_t *raw_buf, size_t content_len, uint8_t *out_frame, size_t out_cap) {
+    uint16_t crc = srr_crc16(raw_buf, content_len, 0xFFFF);
+    put_u16_le(raw_buf + content_len, crc);
+
+    size_t cobs_len = srr_cobs_encode(raw_buf, content_len + SRR_CRC_SIZE, out_frame, out_cap > 1 ? out_cap - 1 : 0);
+    if (cobs_len == 0 || cobs_len + 1 > out_cap) {
+        return 0;
+    }
+
+    out_frame[cobs_len] = SRR_WIRE_DELIM;
+    return cobs_len + 1;
+}
+
+#ifndef SRR_WIRE_COMPACT_ONLY
 size_t srr_wire_encode_header(const srr_wire_header_t *hdr, uint8_t *dst, size_t dst_cap) {
     if (!hdr || !dst || dst_cap < SRR_HEADER_SIZE) return 0;
 
@@ -155,7 +183,7 @@ bool srr_wire_decode_header(const uint8_t *src, size_t src_len, srr_wire_header_
     return true;
 }
 
-size_t srr_wire_encode_frame(
+static size_t wire_encode_full_frame(
     const srr_wire_header_t *hdr,
     const void *payload,
     size_t payload_len,
@@ -163,48 +191,138 @@ size_t srr_wire_encode_frame(
     size_t out_cap)
 {
     if (!hdr || !out_frame) return 0;
-    if (payload_len > 0 && !payload) return 0; /* Strictly reject nonzero length with NULL pointer */
-
-    /* Guard against integer overflow and excessive size */
-#ifndef SRR_WIRE_ENCODE_BUF_SIZE
-#if defined(__AVR__)
-#define SRR_WIRE_ENCODE_BUF_SIZE 72
-#else
-#define SRR_WIRE_ENCODE_BUF_SIZE 1024
-#endif
-#endif
+    if (payload_len > 0 && !payload) return 0;
     if (payload_len > SRR_WIRE_ENCODE_BUF_SIZE - SRR_HEADER_SIZE - SRR_CRC_SIZE) {
-        return 0; /* Exceeds single frame scratch budget */
+        return 0;
     }
-    size_t unencoded_len = SRR_HEADER_SIZE + payload_len + SRR_CRC_SIZE;
 
-    /* Stack scratch buffer for unencoded bytes */
     uint8_t raw[SRR_WIRE_ENCODE_BUF_SIZE];
-    uint8_t *raw_buf = raw;
-
     srr_wire_header_t local_hdr = *hdr;
     local_hdr.magic = SRR_WIRE_MAGIC;
     local_hdr.version = SRR_WIRE_VERSION;
     local_hdr.payload_len = (uint32_t)payload_len;
 
-    srr_wire_encode_header(&local_hdr, raw_buf, sizeof(raw));
+    srr_wire_encode_header(&local_hdr, raw, sizeof(raw));
     if (payload_len > 0 && payload) {
-        memcpy(raw_buf + SRR_HEADER_SIZE, payload, payload_len);
+        memcpy(raw + SRR_HEADER_SIZE, payload, payload_len);
     }
 
-    /* Compute CRC-16 over Header + Payload */
-    uint16_t crc = srr_crc16(raw_buf, SRR_HEADER_SIZE + payload_len, 0xFFFF);
-    put_u16_le(raw_buf + SRR_HEADER_SIZE + payload_len, crc);
+    return wire_finish_encode(raw, SRR_HEADER_SIZE + payload_len, out_frame, out_cap);
+}
+#endif /* !SRR_WIRE_COMPACT_ONLY */
 
-    /* COBS encode into out_frame */
-    size_t cobs_len = srr_cobs_encode(raw_buf, unencoded_len, out_frame, out_cap > 1 ? out_cap - 1 : 0);
-    if (cobs_len == 0 || cobs_len + 1 > out_cap) {
+#ifndef SRR_WIRE_NO_COMPACT
+size_t srr_wire_encode_compact_header(const srr_wire_header_t *hdr, uint8_t *dst, size_t dst_cap) {
+    if (!hdr || !dst || dst_cap < SRR_COMPACT_HEADER_SIZE) return 0;
+    if (hdr->msg_type < SRR_WIRE_HELLO || hdr->msg_type > SRR_WIRE_GOODBYE) return 0;
+    if (hdr->service_id > 0xFFU || hdr->operation_id > 0xFFU) return 0;
+
+    dst[0] = (uint8_t)(SRR_COMPACT_TAG_PREFIX | (hdr->msg_type & 0x0FU));
+    dst[1] = (uint8_t)(hdr->service_id & 0xFFU);
+    dst[2] = (uint8_t)(hdr->operation_id & 0xFFU);
+    dst[3] = (uint8_t)(hdr->trans_id & 0xFFU);
+    return SRR_COMPACT_HEADER_SIZE;
+}
+
+bool srr_wire_decode_compact_header(const uint8_t *src, size_t src_len, srr_wire_header_t *out_hdr) {
+    if (!src || !out_hdr || src_len < SRR_COMPACT_HEADER_SIZE) return false;
+    if ((src[0] & SRR_COMPACT_TAG_MASK) != SRR_COMPACT_TAG_PREFIX) return false;
+
+    uint16_t msg_type = (uint16_t)(src[0] & 0x0FU);
+    if (msg_type < SRR_WIRE_HELLO || msg_type > SRR_WIRE_GOODBYE) return false;
+
+    size_t raw_plen = src_len - SRR_COMPACT_HEADER_SIZE;
+
+    out_hdr->magic        = SRR_WIRE_MAGIC;
+    out_hdr->version      = SRR_WIRE_VERSION;
+    out_hdr->msg_type     = msg_type;
+    out_hdr->service_id   = (uint16_t)src[1];
+    out_hdr->operation_id = (uint16_t)src[2];
+    out_hdr->reserved     = 0;
+    out_hdr->session_id   = 0;
+    out_hdr->trans_id     = (uint64_t)src[3];
+
+    if (msg_type == SRR_WIRE_ERROR) {
+        out_hdr->flags = (raw_plen >= 1) ? (uint16_t)src[SRR_COMPACT_HEADER_SIZE] : 0U;
+        out_hdr->payload_len = 0;
+    } else {
+        out_hdr->flags = 0;
+        out_hdr->payload_len = (uint32_t)raw_plen;
+    }
+
+    return true;
+}
+
+size_t srr_wire_encode_compact_frame(
+    const srr_wire_header_t *hdr,
+    const void *payload,
+    size_t payload_len,
+    uint8_t *out_frame,
+    size_t out_cap)
+{
+    if (!hdr || !out_frame) return 0;
+    if (payload_len > 0 && !payload) return 0;
+
+    uint8_t err_byte = 0;
+    if (hdr->msg_type == SRR_WIRE_ERROR && payload_len == 0) {
+        err_byte = (uint8_t)(hdr->flags & 0xFFU);
+        payload = &err_byte;
+        payload_len = 1;
+    }
+
+    if (payload_len > SRR_WIRE_ENCODE_BUF_SIZE - SRR_COMPACT_HEADER_SIZE - SRR_CRC_SIZE) {
         return 0;
     }
 
-    /* Append zero-byte delimiter */
-    out_frame[cobs_len] = SRR_WIRE_DELIM;
-    return cobs_len + 1;
+    uint8_t raw[SRR_WIRE_ENCODE_BUF_SIZE];
+    if (srr_wire_encode_compact_header(hdr, raw, sizeof(raw)) == 0) {
+        return 0;
+    }
+    if (payload_len > 0 && payload) {
+        memcpy(raw + SRR_COMPACT_HEADER_SIZE, payload, payload_len);
+    }
+
+    return wire_finish_encode(raw, SRR_COMPACT_HEADER_SIZE + payload_len, out_frame, out_cap);
+}
+#endif /* !SRR_WIRE_NO_COMPACT */
+
+size_t srr_wire_encode_frame_profile(
+    const srr_wire_header_t *hdr,
+    const void *payload,
+    size_t payload_len,
+    srr_wire_profile_t profile,
+    uint8_t *out_frame,
+    size_t out_cap)
+{
+    if (profile == SRR_WIRE_PROFILE_COMPACT) {
+#ifndef SRR_WIRE_NO_COMPACT
+        return srr_wire_encode_compact_frame(hdr, payload, payload_len, out_frame, out_cap);
+#else
+        (void)hdr; (void)payload; (void)payload_len; (void)out_frame; (void)out_cap;
+        return 0;
+#endif
+    }
+
+#ifndef SRR_WIRE_COMPACT_ONLY
+    return wire_encode_full_frame(hdr, payload, payload_len, out_frame, out_cap);
+#else
+    (void)hdr; (void)payload; (void)payload_len; (void)out_frame; (void)out_cap;
+    return 0;
+#endif
+}
+
+size_t srr_wire_encode_frame(
+    const srr_wire_header_t *hdr,
+    const void *payload,
+    size_t payload_len,
+    uint8_t *out_frame,
+    size_t out_cap)
+{
+#ifdef SRR_WIRE_COMPACT_ONLY
+    return srr_wire_encode_compact_frame(hdr, payload, payload_len, out_frame, out_cap);
+#else
+    return wire_encode_full_frame(hdr, payload, payload_len, out_frame, out_cap);
+#endif
 }
 
 /*
@@ -226,12 +344,14 @@ void srr_wire_parser_init(
     p->decode_buf = decode_buf;
     p->decode_cap = decode_cap;
     p->hunting = false;
+    p->last_profile = SRR_WIRE_PROFILE_FULL;
 }
 
 void srr_wire_parser_reset(srr_wire_parser_t *p) {
     if (!p) return;
     p->rx_len = 0;
     p->hunting = false;
+    p->last_profile = SRR_WIRE_PROFILE_FULL;
 }
 
 srr_parser_status_t srr_wire_parser_feed_byte(
@@ -258,7 +378,12 @@ srr_parser_status_t srr_wire_parser_feed_byte(
         size_t decoded_len = srr_cobs_decode(p->rx_buf, p->rx_len, p->decode_buf, p->decode_cap);
         p->rx_len = 0; /* Ready for next frame */
 
-        if (decoded_len < SRR_MIN_FRAME_RAW) {
+#ifdef SRR_WIRE_NO_COMPACT
+        const size_t min_raw = SRR_MIN_FRAME_RAW;
+#else
+        const size_t min_raw = SRR_COMPACT_MIN_FRAME_RAW;
+#endif
+        if (decoded_len < min_raw) {
             return SRR_PARSER_ERR_MALFORMED;
         }
 
@@ -271,20 +396,45 @@ srr_parser_status_t srr_wire_parser_feed_byte(
             return SRR_PARSER_ERR_CRC;
         }
 
-        /* Decode Header */
-        if (!srr_wire_decode_header(p->decode_buf, content_len, out_hdr)) {
-            return SRR_PARSER_ERR_MALFORMED;
-        }
+        uint8_t first = p->decode_buf[0];
 
-        if (out_hdr->payload_len != content_len - SRR_HEADER_SIZE) {
-            return SRR_PARSER_ERR_MALFORMED;
+#ifndef SRR_WIRE_COMPACT_ONLY
+        if (first == 0x31U) {
+            if (decoded_len < SRR_MIN_FRAME_RAW) {
+                return SRR_PARSER_ERR_MALFORMED;
+            }
+            if (!srr_wire_decode_header(p->decode_buf, content_len, out_hdr)) {
+                return SRR_PARSER_ERR_MALFORMED;
+            }
+            if (out_hdr->payload_len != content_len - SRR_HEADER_SIZE) {
+                return SRR_PARSER_ERR_MALFORMED;
+            }
+            p->last_profile = SRR_WIRE_PROFILE_FULL;
+            if (out_payload) {
+                *out_payload = (out_hdr->payload_len > 0) ? (p->decode_buf + SRR_HEADER_SIZE) : NULL;
+            }
+            return SRR_PARSER_FRAME_READY;
         }
+#endif
 
-        if (out_payload) {
-            *out_payload = (out_hdr->payload_len > 0) ? (p->decode_buf + SRR_HEADER_SIZE) : NULL;
+#ifndef SRR_WIRE_NO_COMPACT
+        if ((first & SRR_COMPACT_TAG_MASK) == SRR_COMPACT_TAG_PREFIX) {
+            if (decoded_len < SRR_COMPACT_MIN_FRAME_RAW) {
+                return SRR_PARSER_ERR_MALFORMED;
+            }
+            if (!srr_wire_decode_compact_header(p->decode_buf, content_len, out_hdr)) {
+                return SRR_PARSER_ERR_MALFORMED;
+            }
+            p->last_profile = SRR_WIRE_PROFILE_COMPACT;
+            if (out_payload) {
+                *out_payload = (out_hdr->payload_len > 0) ? (p->decode_buf + SRR_COMPACT_HEADER_SIZE) : NULL;
+            }
+            return SRR_PARSER_FRAME_READY;
         }
+#endif
 
-        return SRR_PARSER_FRAME_READY;
+        (void)first;
+        return SRR_PARSER_ERR_MALFORMED;
     }
 
     /* Non-delimiter byte */

@@ -28,6 +28,24 @@ extern "C" {
 #define SRR_CRC_SIZE     2            /* 2-byte CRC-16 */
 #define SRR_MIN_FRAME_RAW (SRR_HEADER_SIZE + SRR_CRC_SIZE) /* 34 bytes */
 
+/* Compact 4-byte Header Profile */
+#define SRR_COMPACT_HEADER_SIZE    4
+#define SRR_COMPACT_TAG_MASK       0xF0U
+#define SRR_COMPACT_TAG_PREFIX     0xA0U
+#define SRR_COMPACT_MIN_FRAME_RAW  (SRR_COMPACT_HEADER_SIZE + SRR_CRC_SIZE) /* 6 bytes */
+
+#ifdef SRR_WIRE_COMPACT_ONLY
+#define SRR_WIRE_ACTIVE_HEADER_SIZE    SRR_COMPACT_HEADER_SIZE
+#else
+#define SRR_WIRE_ACTIVE_HEADER_SIZE    SRR_HEADER_SIZE
+#endif
+#define SRR_WIRE_ACTIVE_MIN_FRAME_RAW  (SRR_WIRE_ACTIVE_HEADER_SIZE + SRR_CRC_SIZE)
+
+typedef enum {
+    SRR_WIRE_PROFILE_FULL    = 0,
+    SRR_WIRE_PROFILE_COMPACT = 1
+} srr_wire_profile_t;
+
 /* Wire Message Types */
 typedef enum {
     SRR_WIRE_HELLO    = 1,  /* Session handshake & capability exchange */
@@ -89,13 +107,32 @@ size_t srr_wire_encode_header(const srr_wire_header_t *hdr, uint8_t *dst, size_t
 bool   srr_wire_decode_header(const uint8_t *src, size_t src_len, srr_wire_header_t *out_hdr);
 
 /*
- * Encodes a complete frame: [Header (32B)] + [Payload (len)] + [CRC16 (2B)] -> COBS -> [Delimiter (0x00)]
+ * Encodes a complete frame: [Header] + [Payload (len)] + [CRC16 (2B)] -> COBS -> [Delimiter (0x00)]
  * Returns total bytes written to out_frame (including trailing 0x00 delimiter).
  */
 size_t srr_wire_encode_frame(
     const srr_wire_header_t *hdr,
     const void *payload,
     size_t payload_len,
+    uint8_t *out_frame,
+    size_t out_cap);
+
+#ifndef SRR_WIRE_NO_COMPACT
+size_t srr_wire_encode_compact_header(const srr_wire_header_t *hdr, uint8_t *dst, size_t dst_cap);
+bool   srr_wire_decode_compact_header(const uint8_t *src, size_t src_len, srr_wire_header_t *out_hdr);
+size_t srr_wire_encode_compact_frame(
+    const srr_wire_header_t *hdr,
+    const void *payload,
+    size_t payload_len,
+    uint8_t *out_frame,
+    size_t out_cap);
+#endif
+
+size_t srr_wire_encode_frame_profile(
+    const srr_wire_header_t *hdr,
+    const void *payload,
+    size_t payload_len,
+    srr_wire_profile_t profile,
     uint8_t *out_frame,
     size_t out_cap);
 
@@ -121,6 +158,7 @@ typedef struct {
     size_t   decode_cap;         /* Capacity of decode_buf */
 
     bool     hunting;            /* Discarding garbage until next delimiter */
+    uint8_t  last_profile;       /* srr_wire_profile_t of last decoded frame */
 } srr_wire_parser_t;
 
 void srr_wire_parser_init(
